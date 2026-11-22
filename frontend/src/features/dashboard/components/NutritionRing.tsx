@@ -7,11 +7,11 @@ export type NutritionRingProps = {
   compact?: boolean;
   nutrients: NutrientAmount[];
   totals: {
-    energy: number;
-    protein: number;
-    carbs: number;
-    fat: number;
-    fiber: number;
+    energy: number | null;
+    protein: number | null;
+    carbs: number | null;
+    fat: number | null;
+    fiber: number | null;
   };
 };
 
@@ -34,8 +34,8 @@ const shareFormatter = new Intl.NumberFormat("en", {
   maximumFractionDigits: 1,
 });
 
-function safeAmount(value: number): number {
-  return Number.isFinite(value) && value > 0 ? value : 0;
+function safeAmount(value: number | null): number {
+  return value !== null && Number.isFinite(value) && value > 0 ? value : 0;
 }
 
 export function NutritionRing({
@@ -48,30 +48,42 @@ export function NutritionRing({
   const panelId = `${chartId}-nutrients`;
   const titleId = `${chartId}-title`;
   const descriptionId = `${chartId}-description`;
-  const energy = safeAmount(totals.energy);
+  const energy =
+    totals.energy === null ? null : amountFormatter.format(totals.energy);
   const fiber = safeAmount(totals.fiber);
-  const largestMacro = Math.max(
-    ...MACROS.map((macro) => safeAmount(totals[macro.key])),
+  const macrosComplete = MACROS.every(
+    (macro) =>
+      totals[macro.key] !== null && Number.isFinite(totals[macro.key]),
   );
+  const largestMacro = macrosComplete
+    ? Math.max(...MACROS.map((macro) => safeAmount(totals[macro.key])))
+    : 0;
 
   // Scaling first preserves energy ratios without overflowing large totals.
   const macroWeights = MACROS.map((macro) => {
     const amount = safeAmount(totals[macro.key]);
     const weight =
-      largestMacro > 0 ? (amount / largestMacro) * macro.kcalPerGram : 0;
+      macrosComplete && largestMacro > 0
+        ? (amount / largestMacro) * macro.kcalPerGram
+        : 0;
 
     return { ...macro, amount, weight };
   });
-  const totalWeight = macroWeights.reduce(
-    (sum, macro) => sum + macro.weight,
-    0,
-  );
+  const totalWeight = macrosComplete
+    ? macroWeights.reduce((sum, macro) => sum + macro.weight, 0)
+    : 0;
   const macros = macroWeights.map((macro) => ({
     ...macro,
-    share: totalWeight > 0 ? macro.weight / totalWeight : 0,
+    share: macrosComplete
+      ? totalWeight > 0
+        ? macro.weight / totalWeight
+        : 0
+      : null,
   }));
-  const activeMacros = macros.filter((macro) => macro.share > 0);
-  const hasMacroEnergy = activeMacros.length > 0;
+  const activeMacros = macrosComplete
+    ? macros.filter((macro) => (macro.share ?? 0) > 0)
+    : [];
+  const hasMacroEnergy = macrosComplete && activeMacros.length > 0;
   const hasMultipleSegments = activeMacros.length > 1;
 
   // Reserve space for both round caps and the visible gap between segments.
@@ -81,7 +93,7 @@ export function NutritionRing({
     : CIRCUMFERENCE;
   let nextOffset = hasMultipleSegments ? segmentSpacing / 2 : 0;
   const segments = activeMacros.map((macro) => {
-    const length = macro.share * availableLength;
+    const length = (macro.share ?? 0) * availableLength;
     const offset = nextOffset;
     nextOffset += length + segmentSpacing;
 
@@ -89,9 +101,12 @@ export function NutritionRing({
   });
 
   const macroDescription = macros
-    .map(
-      (macro) =>
-        `${macro.label}: ${amountFormatter.format(macro.amount)} g, ${shareFormatter.format(macro.share)} of estimated calories from protein, carbohydrates, and fat`,
+    .map((macro) =>
+      totals[macro.key] === null
+        ? `${macro.label}: Data belum lengkap`
+        : macro.share === null
+          ? `${macro.label}: ${amountFormatter.format(macro.amount)} g`
+          : `${macro.label}: ${amountFormatter.format(macro.amount)} g, ${shareFormatter.format(macro.share)} of estimated calories from protein, carbohydrates, and fat`,
     )
     .join(". ");
 
@@ -139,7 +154,8 @@ export function NutritionRing({
           >
             <title id={titleId}>Calories by nutrient</title>
             <desc id={descriptionId}>
-              Total calories: {amountFormatter.format(energy)} kcal.{" "}
+              Total calories:{" "}
+              {energy === null ? "Data belum lengkap" : `${energy} kcal`}.{" "}
               {macroDescription}. Fiber: {amountFormatter.format(fiber)} g,
               included in carbohydrates.
               {!hasMacroEnergy &&
@@ -183,7 +199,7 @@ export function NutritionRing({
               textAnchor="middle"
               fill="#182334"
             >
-              {amountFormatter.format(energy)}
+              {energy ?? "—"}
             </text>
             <text
               className="nutrition-ring-unit"
@@ -192,7 +208,11 @@ export function NutritionRing({
               textAnchor="middle"
               fill="#626d7b"
             >
-              kcal
+              {energy === null ? (
+                <tspan fontSize="18">Data belum lengkap</tspan>
+              ) : (
+                "kcal"
+              )}
             </text>
           </svg>
         </div>
@@ -226,7 +246,9 @@ export function NutritionRing({
                         {macro.label}
                       </span>
                       <span className="nutrition-ring-amount">
-                        {amountFormatter.format(macro.amount)} g
+                        {totals[macro.key] === null
+                          ? "Data belum lengkap"
+                          : `${amountFormatter.format(macro.amount)} g`}
                       </span>
                     </div>
                     <div className="nutrition-ring-share-row">
@@ -235,12 +257,14 @@ export function NutritionRing({
                           className="nutrition-ring-progress"
                           style={{
                             backgroundColor: macro.color,
-                            width: `${macro.share * 100}%`,
+                            width: `${(macro.share ?? 0) * 100}%`,
                           }}
                         />
                       </div>
                       <span className="nutrition-ring-percentage">
-                        {shareFormatter.format(macro.share)}
+                        {macro.share === null
+                          ? "—"
+                          : shareFormatter.format(macro.share)}
                       </span>
                     </div>
                   </li>
@@ -254,13 +278,17 @@ export function NutritionRing({
                 />
                 <span className="nutrition-ring-label">Fiber</span>
                 <span className="nutrition-ring-amount">
-                  {amountFormatter.format(fiber)} g
+                  {totals.fiber === null
+                    ? "Data belum lengkap"
+                    : `${amountFormatter.format(fiber)} g`}
                 </span>
               </div>
 
               {!hasMacroEnergy && (
                 <p className="nutrition-ring-empty">
-                  No estimated calories to show.
+                  {macrosComplete
+                    ? "No estimated calories to show."
+                    : "Persentase makro belum tersedia karena data makro belum lengkap."}
                 </p>
               )}
             </div>

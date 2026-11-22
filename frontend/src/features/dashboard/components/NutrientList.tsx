@@ -60,7 +60,7 @@ export function NutrientList({ nutrients }: NutrientListProps) {
                   </span>
                 ) : (
                   <span className="nutrient-list-unavailable">
-                    Not available
+                    Data belum lengkap
                   </span>
                 )}
               </dd>
