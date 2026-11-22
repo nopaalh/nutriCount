@@ -1,11 +1,5 @@
 import type { ReactNode } from "react";
-import {
-  Apple,
-  BookOpen,
-  ChevronDown,
-  Leaf,
-  UtensilsCrossed,
-} from "lucide-react";
+import { Apple, BookOpen, ChevronDown, UtensilsCrossed } from "lucide-react";
 import graphIcon from "../../assets/icons/Graph.svg";
 import { MobileNavigation } from "./MobileNavigation";
 import "./AppLayout.css";
@@ -74,15 +68,7 @@ export function AppLayout({
         </div>
       </aside>
       <main className="main" id="dashboard">
-        <div className="content">
-          {children}
-          <footer>
-            <span>© NutriCount</span>
-            <span>
-              Nutrition estimates from sample food data. <Leaf size={13} />
-            </span>
-          </footer>
-        </div>
+        <div className="content">{children}</div>
       </main>
       <MobileNavigation isPreview={isPreview} onAddFood={onAddFood} />
     </div>
