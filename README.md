@@ -54,7 +54,7 @@ npm install
 npm run dev
 ```
 
-Buka alamat lokal yang ditampilkan Vite. Dashboard menggunakan data contoh yang belum diverifikasi dan belum terhubung ke database; nilai nutrisi diskalakan sesuai berat yang dimasukkan.
+Buka alamat lokal yang ditampilkan Vite. Vite mem-proxy `/api/*` ke backend Go lokal (`http://127.0.0.1:8080`, bisa diubah lewat `VITE_API_PROXY_TARGET`).
 
 ## Menjalankan importer TKPI pilot dan API Go lokal
 
