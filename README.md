@@ -19,6 +19,13 @@ Tidak perlu menginstal PostgreSQL atau `psql` di host. Commands di bawah menggun
 nutriCount/
 ├── frontend/                        # Dashboard React + Vite
 ├── backend/
+│   ├── cmd/
+│   │   ├── api/                     # Entrypoint HTTP API baca-saja
+│   │   └── import-tkpi/             # Entrypoint CLI importer TKPI
+│   ├── internal/
+│   │   ├── controller/              # Presentation / HTTP layer tipis
+│   │   ├── service/                 # Aturan bisnis & alur kerja katalog/impor
+│   │   └── repository/              # Akses data & transaksi PostgreSQL (pgx)
 │   └── database/
 │       ├── migrations/
 │       │   ├── 001_phase1_food_composition.sql
@@ -48,6 +55,32 @@ npm run dev
 ```
 
 Buka alamat lokal yang ditampilkan Vite. Dashboard menggunakan data contoh yang belum diverifikasi dan belum terhubung ke database; nilai nutrisi diskalakan sesuai berat yang dimasukkan.
+
+## Menjalankan importer TKPI pilot dan API Go lokal
+
+1. Pastikan PostgreSQL berjalan (`docker compose up -d --wait postgres`) dan migration 001 serta reference seeds sudah diterapkan.
+2. Impor CSV 30 bahan pilot TKPI. Impor ulang membutuhkan berkas CSV yang sama. Impor berjalan dalam satu transaksi, menjaga rilis aktif, dan membiarkan `nutrient_flags` kosong (`{}`).
+
+```bash
+cd backend
+go run ./cmd/import-tkpi \
+  -csv /path/to/tkpi_pilot_30_normalized.csv \
+  -version TKPI-pilot-30-v1
+```
+
+3. Jalankan API Go baca-saja (endpoint `GET /api/health`, `GET /api/foods`, `GET /api/foods/{code}`, `GET /api/nutrients`):
+
+```bash
+cd backend
+go run ./cmd/api
+```
+
+4. Jalankan tes Go (tambahkan `TEST_DATABASE_URL` dan `TEST_PILOT_CSV` pada database percobaan terisolasi untuk tes integrasi DB + API):
+
+```bash
+cd backend
+go test -v ./...
+```
 
 ## 1. Konfigurasi environment
 
