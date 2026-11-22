@@ -1,5 +1,10 @@
 import { Apple, Trash2 } from "lucide-react";
-import { foods, nutrientRows } from "../data/foods";
+import { useFoodCatalog } from "../data/useFoodCatalog";
+import {
+  calculateNutrientTotals,
+  nutrientRows,
+  scaleNutrient,
+} from "../lib/calculations";
 import type { SelectedFood } from "../types/food.types";
 import { useNutrition } from "../../dashboard/store/useNutritionStore";
 import { format } from "../../../shared/lib/formatters";
@@ -11,6 +16,8 @@ const columnLabels: Record<string, string> = {
 
 export function FoodTable({ selected }: { selected: SelectedFood[] }) {
   const { entries, replace, update, remove } = useNutrition();
+  const foods = useFoodCatalog((state) => state.foods);
+  const totals = calculateNutrientTotals(selected);
 
   return (
     <>
@@ -20,6 +27,9 @@ export function FoodTable({ selected }: { selected: SelectedFood[] }) {
             <thead>
               <tr>
                 <th scope="col">Food</th>
+                <th scope="col">
+                  BDD <small>%</small>
+                </th>
                 <th scope="col">
                   Weight <small>g</small>
                 </th>
@@ -52,11 +62,17 @@ export function FoodTable({ selected }: { selected: SelectedFood[] }) {
                             entries.some((entry) => entry.id === option.id)
                           }
                         >
-                          {option.name}
+                          {option.code} · {option.name}
                         </option>
                       ))}
                     </select>
                   </th>
+
+                  <td title="Bagian Dapat Dimakan (informasi saja, tidak dikalikan ke berat)">
+                    {food.ediblePortionPercent === null
+                      ? "—"
+                      : `${food.ediblePortionPercent}%`}
+                  </td>
 
                   <td className="editable-cell">
                     <label className="weight">
@@ -79,16 +95,14 @@ export function FoodTable({ selected }: { selected: SelectedFood[] }) {
                     </label>
                   </td>
 
-                  {nutrientRows.map(([key]) => (
-                    <td key={key}>
-                      {food[key] == null
-                        ? "—"
-                        : format(
-                            ((food[key] ?? 0) * (Number(food.weight) || 0)) /
-                              100,
-                          )}
-                    </td>
-                  ))}
+                  {nutrientRows.map(([key]) => {
+                    const scaled = scaleNutrient(food[key], food.weight);
+                    return (
+                      <td key={key}>
+                        {scaled === null ? "—" : format(scaled)}
+                      </td>
+                    );
+                  })}
 
                   <td>
                     <button
@@ -106,6 +120,7 @@ export function FoodTable({ selected }: { selected: SelectedFood[] }) {
             <tfoot>
               <tr>
                 <th scope="row">Total</th>
+                <td>—</td>
                 <td>
                   {format(
                     selected.reduce(
@@ -116,22 +131,19 @@ export function FoodTable({ selected }: { selected: SelectedFood[] }) {
                 </td>
 
                 {nutrientRows.map(([key]) => {
-                  const complete = selected.every((food) => food[key] != null);
-
+                  const total = totals[key];
                   return (
-                    <td key={key}>
-                      {complete
-                        ? format(
-                            selected.reduce(
-                              (sum, food) =>
-                                sum +
-                                ((food[key] ?? 0) *
-                                  (Number(food.weight) || 0)) /
-                                  100,
-                              0,
-                            ),
-                          )
-                        : "—"}
+                    <td
+                      key={key}
+                      title={
+                        total.complete
+                          ? undefined
+                          : `Data belum lengkap (${total.missingCount} bahan tanpa nilai)`
+                      }
+                    >
+                      {total.complete && total.value !== null
+                        ? format(total.value)
+                        : "Data belum lengkap"}
                     </td>
                   );
                 })}

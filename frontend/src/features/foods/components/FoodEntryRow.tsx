@@ -1,5 +1,6 @@
 import { Check, Trash2 } from "lucide-react";
 import { format } from "../../../shared/lib/formatters";
+import { formatBddInfo, scaleNutrient } from "../lib/calculations";
 import type { Food, SelectedFood } from "../types/food.types";
 import { WeightInput } from "./WeightInput";
 import "./FoodEntryRow.css";
@@ -25,6 +26,10 @@ type FoodEntryRowProps =
 
 export function FoodEntryRow(props: FoodEntryRowProps) {
   const { food } = props;
+  const energyPer100 =
+    food.energy === null ? "— kcal" : `${format(food.energy)} kcal`;
+  const bddLabel = formatBddInfo(food.ediblePortionPercent);
+
   const details = (
     <>
       <span className="food-entry-emoji" aria-hidden="true">
@@ -33,8 +38,8 @@ export function FoodEntryRow(props: FoodEntryRowProps) {
       <div className="food-entry-name">
         <strong>{food.name}</strong>
         <span>
-          {props.mode === "picker" && `${food.category} · `}
-          {format(food.energy)} kcal per 100 g
+          {food.code} · {props.mode === "picker" ? `${food.category} · ` : ""}
+          {energyPer100} per 100 g · {bddLabel}
         </span>
       </div>
     </>
@@ -65,7 +70,7 @@ export function FoodEntryRow(props: FoodEntryRowProps) {
   }
 
   const { onWeightChange, onRemove, selection } = props;
-  const energy = (props.food.energy * Number(props.food.weight)) / 100;
+  const energy = scaleNutrient(props.food.energy, props.food.weight);
 
   return (
     <li className={`food-entry-row${selection ? " is-selecting" : ""}`}>
@@ -88,7 +93,13 @@ export function FoodEntryRow(props: FoodEntryRowProps) {
         </label>
       </div>
       <strong className="food-entry-energy">
-        {format(energy)} <small>kcal</small>
+        {energy === null ? (
+          "Data belum lengkap"
+        ) : (
+          <>
+            {format(energy)} <small>kcal</small>
+          </>
+        )}
       </strong>
       <button
         className="food-entry-remove"

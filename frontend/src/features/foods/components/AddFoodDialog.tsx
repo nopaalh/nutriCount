@@ -1,5 +1,6 @@
 import {
   forwardRef,
+  useEffect,
   useId,
   useImperativeHandle,
   useRef,
@@ -7,6 +8,7 @@ import {
 } from "react";
 import type { FormEvent, KeyboardEvent, MouseEvent, PointerEvent } from "react";
 import { Plus, Search } from "lucide-react";
+import { filterCatalogFoods } from "../lib/calculations";
 import type { Food } from "../types/food.types";
 import { FoodEntryRow } from "./FoodEntryRow";
 import { WeightInput } from "./WeightInput";
@@ -32,11 +34,14 @@ export const AddFoodDialog = forwardRef<HTMLDialogElement, AddFoodDialogProps>(
 
     useImperativeHandle(forwardedRef, () => dialogRef.current!);
 
+    useEffect(() => {
+      if (foods.length && !foods.some((food) => food.id === foodId)) {
+        setFoodId(foods[0].id);
+      }
+    }, [foods, foodId]);
+
     function findFoods(value: string) {
-      const search = value.trim().toLowerCase();
-      return foods.filter((food) =>
-        `${food.name} ${food.category}`.toLowerCase().includes(search),
-      );
+      return filterCatalogFoods(foods, value);
     }
 
     const matchingFoods = findFoods(query);
@@ -165,7 +170,7 @@ export const AddFoodDialog = forwardRef<HTMLDialogElement, AddFoodDialogProps>(
               type="search"
               autoFocus
               autoComplete="off"
-              placeholder="Search foods"
+              placeholder="Search by name, TKPI code, or category"
               aria-controls={listId}
               aria-describedby={helpId}
               value={query}
