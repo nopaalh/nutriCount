@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ChartColumn, PanelRightClose, Plus } from "lucide-react";
 import { AppLayout } from "../../../app/layouts/AppLayout";
-import { foods } from "../../foods/data/foods";
+import { useFoodCatalog } from "../../foods/data/useFoodCatalog";
+import { calculateNutrientTotals } from "../../foods/lib/calculations";
 import { FoodSearch } from "../../foods/components/FoodSearch";
 import { FoodTable } from "../../foods/components/FoodTable";
 import { useNutrition } from "../store/useNutritionStore";
@@ -16,26 +17,42 @@ const nutrients = [
 
 export default function DashboardPage() {
   const { entries, clear } = useNutrition();
+  const { foods, loading, error, release, load } = useFoodCatalog();
   const [showAnalysis, setShowAnalysis] = useState(true);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const selected = entries.flatMap((entry) => {
     const food = foods.find((item) => item.id === entry.id);
     return food ? [{ ...food, weight: entry.weight }] : [];
   });
 
-  const totals = { energy: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 };
-
-  for (const food of selected)
-    for (const key of Object.keys(totals) as (keyof typeof totals)[])
-      totals[key] += (food[key] * (Number(food.weight) || 0)) / 100;
+  const totals = calculateNutrientTotals(selected);
 
   const macros = [
-    { label: "Carbohydrates", value: totals.carbs, color: "#91b989" },
-    { label: "Protein", value: totals.protein, color: "#3e8065" },
-    { label: "Fat", value: totals.fat, color: "#d5bd7d" },
+    {
+      label: "Carbohydrates",
+      total: totals.carbs,
+      color: "#91b989",
+    },
+    {
+      label: "Protein",
+      total: totals.protein,
+      color: "#3e8065",
+    },
+    {
+      label: "Fat",
+      total: totals.fat,
+      color: "#d5bd7d",
+    },
   ];
 
-  const macroSum = macros.reduce((sum, item) => sum + item.value, 0);
+  const macroSum = macros.reduce(
+    (sum, item) => sum + (item.total.value ?? 0),
+    0,
+  );
 
   function openFoodChooser() {
     const trigger = document.querySelector<HTMLButtonElement>(
@@ -53,7 +70,12 @@ export default function DashboardPage() {
           <p>
             {selected.length} {selected.length === 1 ? "food" : "foods"}
             {" · "}
-            {format(totals.energy)} kcal total
+            {totals.energy.complete && totals.energy.value !== null
+              ? `${format(totals.energy.value)} kcal total`
+              : "Data belum lengkap"}
+            {release
+              ? ` · ${release.sourceCode} (${release.versionLabel})`
+              : ""}
           </p>
         </div>
         <div className="dashboard-header-actions">
@@ -77,17 +99,63 @@ export default function DashboardPage() {
         </div>
       </header>
 
+      {error && (
+        <div
+          role="alert"
+          style={{
+            marginBottom: "14px",
+            padding: "10px 14px",
+            borderRadius: "10px",
+            background: "#fef2f2",
+            border: "1px solid #fecaca",
+            color: "#991b1b",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "12px",
+            fontSize: "14px",
+          }}
+        >
+          <span>Gagal memuat katalog TKPI: {error}</span>
+          <button
+            type="button"
+            className="dashboard-action"
+            onClick={() => void load(true)}
+          >
+            Coba lagi
+          </button>
+        </div>
+      )}
+
+      {loading && !foods.length && (
+        <p
+          role="status"
+          style={{ marginBottom: "14px", color: "#64748b", fontSize: "14px" }}
+        >
+          Memuat katalog 30 bahan pilot TKPI...
+        </p>
+      )}
+
       <section className="stat-grid" aria-label="Nutrition totals">
-        {nutrients.map(({ key, label, unit }) => (
-          <article className="stat-card" key={key}>
-            <div className="stat-top">
-              <span>{label}</span>
-            </div>
-            <div className="stat-number">
-              {format(totals[key])} <small>{unit}</small>
-            </div>
-          </article>
-        ))}
+        {nutrients.map(({ key, label, unit }) => {
+          const item = totals[key];
+          return (
+            <article className="stat-card" key={key}>
+              <div className="stat-top">
+                <span>{label}</span>
+              </div>
+              <div className="stat-number">
+                {item.complete && item.value !== null ? (
+                  <>
+                    {format(item.value)} <small>{unit}</small>
+                  </>
+                ) : (
+                  <small>Data belum lengkap</small>
+                )}
+              </div>
+            </article>
+          );
+        })}
       </section>
 
       <div
@@ -154,7 +222,13 @@ export default function DashboardPage() {
             <div className="energy-summary">
               <span>Total calories</span>
               <strong>
-                {format(totals.energy)} <small>kcal</small>
+                {totals.energy.complete && totals.energy.value !== null ? (
+                  <>
+                    {format(totals.energy.value)} <small>kcal</small>
+                  </>
+                ) : (
+                  <small>Data belum lengkap</small>
+                )}
               </strong>
               <span>
                 for {selected.length} selected{" "}
@@ -167,7 +241,7 @@ export default function DashboardPage() {
                 <div
                   key={item.label}
                   style={{
-                    width: `${macroSum ? (item.value / macroSum) * 100 : 0}%`,
+                    width: `${macroSum && item.total.value ? (item.total.value / macroSum) * 100 : 0}%`,
                     background: item.color,
                   }}
                 />
@@ -182,7 +256,13 @@ export default function DashboardPage() {
                     {item.label}
                   </span>
                   <strong>
-                    {format(item.value)} <small>g</small>
+                    {item.total.complete && item.total.value !== null ? (
+                      <>
+                        {format(item.total.value)} <small>g</small>
+                      </>
+                    ) : (
+                      <small>Data belum lengkap</small>
+                    )}
                   </strong>
                 </div>
               ))}
@@ -193,7 +273,13 @@ export default function DashboardPage() {
                   Fiber
                 </span>
                 <strong>
-                  {format(totals.fiber)} <small>g</small>
+                  {totals.fiber.complete && totals.fiber.value !== null ? (
+                    <>
+                      {format(totals.fiber.value)} <small>g</small>
+                    </>
+                  ) : (
+                    <small>Data belum lengkap</small>
+                  )}
                 </strong>
               </div>
             </div>

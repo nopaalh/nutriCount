@@ -12,17 +12,25 @@ import { AppLayout } from "../../../app/layouts/AppLayout";
 import { format } from "../../../shared/lib/formatters";
 import { AddFoodDialog } from "../../foods/components/AddFoodDialog";
 import { FoodEntryRow } from "../../foods/components/FoodEntryRow";
-import { foods, nutrientRows } from "../../foods/data/foods";
+import { useFoodCatalog } from "../../foods/data/useFoodCatalog";
+import {
+  buildDiaryCsv,
+  calculateNutrientTotals,
+  nutrientRows,
+  scaleNutrient,
+} from "../../foods/lib/calculations";
 import { NutritionRing } from "../components/NutritionRing";
 
 import { useNutrition } from "../store/useNutritionStore";
 import "./FoodDiaryPreviewPage.css";
 
-const nutrientKeys = ["energy", "protein", "carbs", "fat", "fiber"] as const;
-const categories = [...new Set(foods.map((food) => food.category))];
-
 export default function FoodDiaryPreviewPage() {
   const { entries, add, update, remove } = useNutrition();
+  const { foods, categories, loading, error, load } = useFoodCatalog();
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -62,40 +70,35 @@ export default function FoodDiaryPreviewPage() {
     const food = foods.find((item) => item.id === entry.id);
     return food ? [{ ...food, weight: entry.weight }] : [];
   });
-  const totals = { energy: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 };
+  const computedTotals = calculateNutrientTotals(selected);
+  const totals = {
+    energy: computedTotals.energy.value,
+    protein: computedTotals.protein.value,
+    carbs: computedTotals.carbs.value,
+    fat: computedTotals.fat.value,
+    fiber: computedTotals.fiber.value,
+  };
 
-  for (const food of selected) {
-    for (const key of nutrientKeys) {
-      totals[key] += (food[key] * Number(food.weight)) / 100;
-    }
-  }
-
-  const nutrientAmounts = nutrientRows.map(([key, label, unit]) => {
-    const complete = selected.every(
-      (food) => typeof food[key] === "number" && Number.isFinite(food[key]),
-    );
-
-    return {
-      key,
-      label: key === "carbs" ? "Carbohydrates" : label,
-      unit,
-      value: complete
-        ? selected.reduce(
-            (sum, food) => sum + ((food[key] ?? 0) * Number(food.weight)) / 100,
-            0,
-          )
-        : null,
-    };
-  });
+  const nutrientAmounts = nutrientRows.map(([key, label, unit]) => ({
+    key,
+    label: key === "carbs" ? "Carbohydrates" : label,
+    unit,
+    value: computedTotals[key].complete ? computedTotals[key].value : null,
+  }));
 
   const visibleFoods =
     isMobile && category
       ? selected.filter((food) => food.category === category)
       : selected;
-  const visibleEnergy = visibleFoods.reduce(
-    (sum, food) => sum + (food.energy * Number(food.weight)) / 100,
-    0,
+  const visibleEnergyComplete = visibleFoods.every(
+    (food) => food.energy !== null,
   );
+  const visibleEnergy = visibleEnergyComplete
+    ? visibleFoods.reduce(
+        (sum, food) => sum + (scaleNutrient(food.energy, food.weight) ?? 0),
+        0,
+      )
+    : null;
   const checkedIds = selectedIds.filter((id) =>
     entries.some((entry) => entry.id === id),
   );
@@ -142,31 +145,7 @@ export default function FoodDiaryPreviewPage() {
   }
 
   function exportCsv() {
-    const rows = [
-      [
-        "Food",
-        "Category",
-        "Weight (g)",
-        "Calories (kcal)",
-        "Protein (g)",
-        "Carbohydrates (g)",
-        "Fat (g)",
-        "Fiber (g)",
-      ],
-      ...visibleFoods.map((food) => [
-        food.name,
-        food.category,
-        String(Number(food.weight)),
-        ...nutrientKeys.map((key) =>
-          ((food[key] * Number(food.weight)) / 100).toFixed(2),
-        ),
-      ]),
-    ];
-    const csv = rows
-      .map((row) =>
-        row.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(","),
-      )
-      .join("\r\n");
+    const csv = buildDiaryCsv(visibleFoods);
     const url = URL.createObjectURL(
       new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8;" }),
     );
@@ -211,6 +190,43 @@ export default function FoodDiaryPreviewPage() {
             </h1>
           </div>
         </header>
+
+        {error && (
+          <div
+            role="alert"
+            style={{
+              marginBottom: "12px",
+              padding: "10px 14px",
+              borderRadius: "10px",
+              background: "#fef2f2",
+              border: "1px solid #fecaca",
+              color: "#991b1b",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "10px",
+              fontSize: "14px",
+            }}
+          >
+            <span>Gagal memuat katalog TKPI: {error}</span>
+            <button
+              type="button"
+              className="diary-button"
+              onClick={() => void load(true)}
+            >
+              Coba lagi
+            </button>
+          </div>
+        )}
+
+        {loading && !foods.length && (
+          <p
+            role="status"
+            style={{ marginBottom: "12px", color: "#64748b", fontSize: "14px" }}
+          >
+            Memuat katalog 30 bahan pilot TKPI...
+          </p>
+        )}
 
         <div id="/preview/breakdown" className="diary-summary-anchor">
           <NutritionRing
@@ -323,7 +339,11 @@ export default function FoodDiaryPreviewPage() {
             <h2 id="diary-foods-heading">
               Your foods <span>({visibleFoods.length})</span>
             </h2>
-            <span>{format(visibleEnergy)} kcal</span>
+            <span>
+              {visibleEnergy === null
+                ? "Data belum lengkap"
+                : `${format(visibleEnergy)} kcal`}
+            </span>
           </div>
 
           {visibleFoods.length ? (
@@ -371,10 +391,6 @@ export default function FoodDiaryPreviewPage() {
               </button>
             </div>
           )}
-          <p className="diary-data-note">
-            These estimates use sample food data, not verified nutrition values.
-            Vitamin and mineral values are not available.
-          </p>
         </section>
 
         <AddFoodDialog
