@@ -182,6 +182,28 @@ docker compose exec -T postgres sh -c \
 
 Expected: `NOTICE: PASS: all checks in 002_user_accounts.sql` dan `ROLLBACK`. Jangan jalankan ulang migration 002; belum ada migration ledger otomatis.
 
+### Migration guard verifikasi & siklus match (003)
+
+Jalankan satu kali setelah migration 001 dan 002:
+
+```bash
+docker compose exec -T postgres sh -c \
+  'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 --single-transaction -f -' \
+  < backend/database/migrations/003_verification_and_match_guards.sql
+```
+
+Migration ini menambahkan `CHECK (consumed_at IS NULL OR consumed_at <= expires_at)` pada `email_verification_code` serta unique partial index `food_match_no_approved_two_cycle` pada `food_match` untuk mencegah siklus peminjaman 2-arah yang sama-sama `APPROVED`.
+
+Uji constraint migration 003 tanpa menyimpan data tes:
+
+```bash
+docker compose exec -T postgres sh -c \
+  'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -f -' \
+  < backend/database/tests/003_verification_and_match_guards.sql
+```
+
+Expected: `NOTICE: PASS: all checks in 003_verification_and_match_guards.sql` dan `ROLLBACK`.
+
 ## 4. Isi reference data
 
 ```bash
