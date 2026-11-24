@@ -8,57 +8,91 @@ import {
 } from "react";
 import type { FormEvent, KeyboardEvent, MouseEvent, PointerEvent } from "react";
 import { Plus, Search } from "lucide-react";
-import { filterCatalogFoods } from "../lib/calculations";
-import type { Food } from "../types/food.types";
+import { useFoodCatalog } from "../data/useFoodCatalog";
+import type { FoodSearchResult } from "../types/food.types";
 import { FoodEntryRow } from "./FoodEntryRow";
 import { WeightInput } from "./WeightInput";
 import "./AddFoodDialog.css";
 
 type AddFoodDialogProps = {
-  foods: Food[];
-  onAddFood: (id: string, weight: number) => void;
+  onAddFood: (id: string, weight: number) => Promise<void> | void;
   onClose?: () => void;
 };
 
 export const AddFoodDialog = forwardRef<HTMLDialogElement, AddFoodDialogProps>(
-  function AddFoodDialog({ foods, onAddFood, onClose }, forwardedRef) {
+  function AddFoodDialog({ onAddFood, onClose }, forwardedRef) {
     const dialogRef = useRef<HTMLDialogElement>(null);
     const listRef = useRef<HTMLUListElement>(null);
     const pointerStartedOutside = useRef(false);
     const inputId = useId();
     const listId = `${inputId}-foods`;
     const helpId = `${inputId}-help`;
+    const searchFoods = useFoodCatalog((state) => state.searchFoods);
     const [query, setQuery] = useState("");
-    const [foodId, setFoodId] = useState(foods[0]?.id ?? "");
+    const [matchingFoods, setMatchingFoods] = useState<FoodSearchResult[]>([]);
+    const [searching, setSearching] = useState(false);
+    const [searchError, setSearchError] = useState<string | null>(null);
+    const [foodId, setFoodId] = useState("");
     const [weight, setWeight] = useState<number | "">(100);
+    const [submitting, setSubmitting] = useState(false);
 
     useImperativeHandle(forwardedRef, () => dialogRef.current!);
 
     useEffect(() => {
-      if (foods.length && !foods.some((food) => food.id === foodId)) {
-        setFoodId(foods[0].id);
+      const trimmed = query.trim();
+      if (!trimmed) {
+        setMatchingFoods([]);
+        setFoodId("");
+        setSearching(false);
+        setSearchError(null);
+        return;
       }
-    }, [foods, foodId]);
 
-    function findFoods(value: string) {
-      return filterCatalogFoods(foods, value);
-    }
+      const controller = new AbortController();
+      setSearching(true);
+      setSearchError(null);
 
-    const matchingFoods = findFoods(query);
+      const timer = window.setTimeout(() => {
+        void searchFoods(trimmed, controller.signal)
+          .then((items) => {
+            if (controller.signal.aborted) {
+              return;
+            }
+            setMatchingFoods(items);
+            setFoodId((current) =>
+              items.some((food) => food.id === current)
+                ? current
+                : (items[0]?.id ?? ""),
+            );
+            setSearching(false);
+          })
+          .catch((err: unknown) => {
+            if (
+              controller.signal.aborted ||
+              (err instanceof DOMException && err.name === "AbortError")
+            ) {
+              return;
+            }
+            setMatchingFoods([]);
+            setFoodId("");
+            setSearching(false);
+            setSearchError(
+              err instanceof Error ? err.message : "Failed to search foods.",
+            );
+          });
+      }, 200);
+
+      return () => {
+        window.clearTimeout(timer);
+        controller.abort();
+      };
+    }, [query, searchFoods]);
+
     const canAdd =
+      !submitting &&
       matchingFoods.some((food) => food.id === foodId) &&
       Number(weight) > 0 &&
       Number(weight) <= 100000;
-
-    function updateQuery(value: string) {
-      setQuery(value);
-      const results = findFoods(value);
-      setFoodId((current) =>
-        results.some((food) => food.id === current)
-          ? current
-          : (results[0]?.id ?? ""),
-      );
-    }
 
     function focusWeight() {
       const input = dialogRef.current?.querySelector<HTMLInputElement>(
@@ -93,14 +127,19 @@ export const AddFoodDialog = forwardRef<HTMLDialogElement, AddFoodDialogProps>(
       }
     }
 
-    function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    async function handleSubmit(event: FormEvent<HTMLFormElement>) {
       event.preventDefault();
       const amount = Number(weight);
       if (!canAdd || !Number.isFinite(amount)) {
         return;
       }
-      onAddFood(foodId, amount);
-      dialogRef.current?.close();
+      setSubmitting(true);
+      try {
+        await onAddFood(foodId, amount);
+        dialogRef.current?.close();
+      } finally {
+        setSubmitting(false);
+      }
     }
 
     function isOutsideDialog(clientX: number, clientY: number) {
@@ -135,14 +174,14 @@ export const AddFoodDialog = forwardRef<HTMLDialogElement, AddFoodDialogProps>(
     function handleClose() {
       pointerStartedOutside.current = false;
       setQuery("");
+      setMatchingFoods([]);
+      setSearchError(null);
       setWeight(100);
-      setFoodId((current) =>
-        foods.some((food) => food.id === current)
-          ? current
-          : (foods[0]?.id ?? ""),
-      );
+      setFoodId("");
       onClose?.();
     }
+
+    const trimmedQuery = query.trim();
 
     return (
       <dialog
@@ -156,7 +195,7 @@ export const AddFoodDialog = forwardRef<HTMLDialogElement, AddFoodDialogProps>(
           pointerStartedOutside.current = false;
         }}
       >
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={(e) => void handleSubmit(e)}>
           <h2 className="sr-only" id={`${inputId}-title`}>
             Add food
           </h2>
@@ -170,11 +209,11 @@ export const AddFoodDialog = forwardRef<HTMLDialogElement, AddFoodDialogProps>(
               type="search"
               autoFocus
               autoComplete="off"
-              placeholder="Search by name, TKPI code, or category"
+              placeholder="Type food name or TKPI code (e.g. beras, AR001)"
               aria-controls={listId}
               aria-describedby={helpId}
               value={query}
-              onChange={(event) => updateQuery(event.target.value)}
+              onChange={(event) => setQuery(event.target.value)}
               onKeyDown={handleSearchKeyDown}
             />
           </div>
@@ -188,7 +227,7 @@ export const AddFoodDialog = forwardRef<HTMLDialogElement, AddFoodDialogProps>(
               }
             }}
           >
-            <legend className="sr-only">Available foods</legend>
+            <legend className="sr-only">Matching foods</legend>
             <ul className="add-food-options" id={listId} ref={listRef}>
               {matchingFoods.map((food) => (
                 <FoodEntryRow
@@ -201,9 +240,24 @@ export const AddFoodDialog = forwardRef<HTMLDialogElement, AddFoodDialogProps>(
                 />
               ))}
             </ul>
-            {!matchingFoods.length && (
+            {searchError && (
+              <p className="add-food-no-results" role="alert">
+                {searchError}
+              </p>
+            )}
+            {!searchError && !trimmedQuery && (
               <p className="add-food-no-results" role="status">
-                No foods found. Try another food name or category.
+                Type a food name or TKPI code to search (up to 15 suggestions).
+              </p>
+            )}
+            {!searchError && trimmedQuery && searching && (
+              <p className="add-food-no-results" role="status">
+                Searching...
+              </p>
+            )}
+            {!searchError && trimmedQuery && !searching && !matchingFoods.length && (
+              <p className="add-food-no-results" role="status">
+                No foods found. Try another food name or TKPI code.
               </p>
             )}
           </fieldset>
