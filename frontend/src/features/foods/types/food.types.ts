@@ -21,6 +21,12 @@ export type NutrientKey =
   | "niacin"
   | "vitaminC";
 
+export type FoodSearchResult = {
+  id: string;
+  code: string;
+  name: string;
+};
+
 export type Food = {
   id: string;
   code: string;
