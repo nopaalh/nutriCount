@@ -14,8 +14,9 @@ import (
 // CatalogService defines the service contract consumed by CatalogController.
 type CatalogService interface {
 	CheckHealth(ctx context.Context) (service.HealthStatus, error)
-	ListFoods(ctx context.Context, query, category string) (service.FoodsResponse, error)
+	SearchFoods(ctx context.Context, query string) (service.SearchFoodsResponse, error)
 	GetFoodByCode(ctx context.Context, code string) (service.FoodItem, service.ReleaseInfo, error)
+	GetFoodsByCodes(ctx context.Context, codes []string) (service.FoodsResponse, error)
 	ListNutrientDefinitions(ctx context.Context) ([]service.NutrientDefinition, error)
 }
 
@@ -32,6 +33,7 @@ func (c *CatalogController) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/health", c.handleHealth)
 	mux.HandleFunc("/api/foods", c.handleFoods)
+	mux.HandleFunc("/api/foods/batch", c.handleFoodsBatch)
 	mux.HandleFunc("/api/foods/", c.handleFoodByCode)
 	mux.HandleFunc("/api/nutrients", c.handleNutrients)
 	return withReadOnlyAndCORS(mux)
@@ -79,14 +81,40 @@ func (c *CatalogController) handleHealth(w http.ResponseWriter, r *http.Request)
 
 func (c *CatalogController) handleFoods(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query().Get("q")
-	cat := r.URL.Query().Get("category")
-	resp, err := c.svc.ListFoods(r.Context(), q, cat)
+	resp, err := c.svc.SearchFoods(r.Context(), q)
 	if err != nil {
+		if errors.Is(err, service.ErrSearchQueryRequired) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
 		if errors.Is(err, service.ErrNoActiveRelease) {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
 			return
 		}
-		log.Printf("list foods failed: %v", err)
+		log.Printf("search foods failed: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to search foods"})
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (c *CatalogController) handleFoodsBatch(w http.ResponseWriter, r *http.Request) {
+	raw := r.URL.Query().Get("codes")
+	var codes []string
+	if strings.TrimSpace(raw) != "" {
+		codes = strings.Split(raw, ",")
+	}
+	resp, err := c.svc.GetFoodsByCodes(r.Context(), codes)
+	if err != nil {
+		if errors.Is(err, service.ErrBatchCodesRequired) || errors.Is(err, service.ErrBatchLimitExceeded) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		if errors.Is(err, service.ErrNoActiveRelease) {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+			return
+		}
+		log.Printf("batch foods failed: %v", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load foods"})
 		return
 	}

@@ -12,22 +12,26 @@ import (
 )
 
 type stubCatalogService struct {
-	health    service.HealthStatus
-	foodsResp service.FoodsResponse
-	food      service.FoodItem
-	release   service.ReleaseInfo
-	nutrients []service.NutrientDefinition
-	err       error
+	health     service.HealthStatus
+	searchResp service.SearchFoodsResponse
+	batchResp  service.FoodsResponse
+	food       service.FoodItem
+	release    service.ReleaseInfo
+	nutrients  []service.NutrientDefinition
+	err        error
 }
 
 func (s stubCatalogService) CheckHealth(context.Context) (service.HealthStatus, error) {
 	return s.health, s.err
 }
-func (s stubCatalogService) ListFoods(context.Context, string, string) (service.FoodsResponse, error) {
-	return s.foodsResp, s.err
+func (s stubCatalogService) SearchFoods(context.Context, string) (service.SearchFoodsResponse, error) {
+	return s.searchResp, s.err
 }
 func (s stubCatalogService) GetFoodByCode(context.Context, string) (service.FoodItem, service.ReleaseInfo, error) {
 	return s.food, s.release, s.err
+}
+func (s stubCatalogService) GetFoodsByCodes(context.Context, []string) (service.FoodsResponse, error) {
+	return s.batchResp, s.err
 }
 func (s stubCatalogService) ListNutrientDefinitions(context.Context) ([]service.NutrientDefinition, error) {
 	return s.nutrients, s.err
@@ -38,7 +42,7 @@ func TestCatalogController_ReadOnlyAndHealthRedaction(t *testing.T) {
 	h := NewCatalogController(stubCatalogService{}).Routes()
 	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch} {
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(method, "/api/foods", nil))
+		h.ServeHTTP(rec, httptest.NewRequest(method, "/api/foods?q=beras", nil))
 		if rec.Code != http.StatusMethodNotAllowed {
 			t.Fatalf("%s /api/foods want 405, got %d", method, rec.Code)
 		}
@@ -66,9 +70,23 @@ func TestCatalogController_ReadOnlyAndHealthRedaction(t *testing.T) {
 		t.Fatalf("expected generic error message, got: %s", body)
 	}
 
-	// 4. ErrNoActiveRelease maps to 503 on /api/health and /api/foods
+	// 4. ErrSearchQueryRequired and batch errors map to 400
+	h400 := NewCatalogController(stubCatalogService{err: service.ErrSearchQueryRequired}).Routes()
+	rec400 := httptest.NewRecorder()
+	h400.ServeHTTP(rec400, httptest.NewRequest(http.MethodGet, "/api/foods", nil))
+	if rec400.Code != http.StatusBadRequest {
+		t.Fatalf("GET /api/foods without q want 400, got %d", rec400.Code)
+	}
+	hBatch400 := NewCatalogController(stubCatalogService{err: service.ErrBatchLimitExceeded}).Routes()
+	recBatch400 := httptest.NewRecorder()
+	hBatch400.ServeHTTP(recBatch400, httptest.NewRequest(http.MethodGet, "/api/foods/batch?codes=AR001", nil))
+	if recBatch400.Code != http.StatusBadRequest {
+		t.Fatalf("GET /api/foods/batch ErrBatchLimitExceeded want 400, got %d", recBatch400.Code)
+	}
+
+	// 5. ErrNoActiveRelease maps to 503 on /api/health, /api/foods?q=beras, /api/foods/batch, and /api/foods/AR001
 	h503 := NewCatalogController(stubCatalogService{err: service.ErrNoActiveRelease}).Routes()
-	for _, path := range []string{"/api/health", "/api/foods", "/api/foods/AR001"} {
+	for _, path := range []string{"/api/health", "/api/foods?q=beras", "/api/foods/batch?codes=AR001", "/api/foods/AR001"} {
 		rec := httptest.NewRecorder()
 		h503.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != http.StatusServiceUnavailable {
@@ -76,7 +94,7 @@ func TestCatalogController_ReadOnlyAndHealthRedaction(t *testing.T) {
 		}
 	}
 
-	// 5. ErrFoodNotFound maps to 404
+	// 6. ErrFoodNotFound maps to 404
 	h404 := NewCatalogController(stubCatalogService{err: service.ErrFoodNotFound}).Routes()
 	rec404 := httptest.NewRecorder()
 	h404.ServeHTTP(rec404, httptest.NewRequest(http.MethodGet, "/api/foods/NOPE", nil))
