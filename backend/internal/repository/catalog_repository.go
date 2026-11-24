@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -58,60 +59,64 @@ func (r *CatalogRepository) FindReleaseByVersion(ctx context.Context, sourceCode
 	return rel, true, nil
 }
 
-func (r *CatalogRepository) ListFoodsByRelease(ctx context.Context, releaseID, query, category string) ([]service.FoodItem, error) {
+func escapeILIKE(s string) string {
+	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return r.Replace(s)
+}
+
+func (r *CatalogRepository) CountFoodsByRelease(ctx context.Context, releaseID string) (int, error) {
+	var count int
+	err := r.pool.QueryRow(ctx, `
+		SELECT count(*)
+		FROM food_composition
+		WHERE dataset_release_id = $1::uuid
+	`, releaseID).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("count foods: %w", err)
+	}
+	return count, nil
+}
+
+func (r *CatalogRepository) SearchFoodsByRelease(ctx context.Context, releaseID, query string, limit int) ([]service.FoodSummary, error) {
+	if limit <= 0 || limit > service.MaxSearchLimit {
+		limit = service.MaxSearchLimit
+	}
+	escaped := escapeILIKE(query)
 	rows, err := r.pool.Query(ctx, `
 		SELECT
 			fc.source_food_code,
-			fc.source_food_name,
-			COALESCE(f.category, ''),
-			f.food_state,
-			fc.source_reference,
-			fc.edible_portion_percent::double precision,
-			fc.energy_kcal::double precision,
-			fc.water_g::double precision,
-			fc.protein_g::double precision,
-			fc.total_fat_g::double precision,
-			fc.carbohydrate_g::double precision,
-			fc.fiber_g::double precision,
-			fc.ash_g::double precision,
-			fc.calcium_mg::double precision,
-			fc.phosphorus_mg::double precision,
-			fc.iron_mg::double precision,
-			fc.sodium_mg::double precision,
-			fc.potassium_mg::double precision,
-			fc.copper_mg::double precision,
-			fc.zinc_mg::double precision,
-			fc.retinol_ug::double precision,
-			fc.beta_carotene_ug::double precision,
-			fc.total_carotene_ug::double precision,
-			fc.thiamin_mg::double precision,
-			fc.riboflavin_mg::double precision,
-			fc.niacin_mg::double precision,
-			fc.vitamin_c_mg::double precision
+			fc.source_food_name
 		FROM food_composition fc
 		JOIN food f ON f.id = fc.food_id
 		WHERE fc.dataset_release_id = $1::uuid
-		  AND ($2 = '' OR COALESCE(f.category, '') = $2)
 		  AND (
-			$3 = ''
-			OR fc.source_food_code ILIKE '%' || $3 || '%'
-			OR fc.source_food_name ILIKE '%' || $3 || '%'
-			OR f.food_name ILIKE '%' || $3 || '%'
-			OR COALESCE(f.category, '') ILIKE '%' || $3 || '%'
+			fc.source_food_code ILIKE '%' || $2 || '%' ESCAPE '\'
+			OR fc.source_food_name ILIKE '%' || $2 || '%' ESCAPE '\'
+			OR f.food_name ILIKE '%' || $2 || '%' ESCAPE '\'
 		  )
-		ORDER BY fc.source_food_code ASC
-	`, releaseID, category, query)
+		ORDER BY
+			CASE
+				WHEN upper(fc.source_food_code) = upper($3) THEN 0
+				WHEN fc.source_food_name ILIKE $2 || '%' ESCAPE '\' OR f.food_name ILIKE $2 || '%' ESCAPE '\' THEN 1
+				WHEN fc.source_food_name ILIKE '% ' || $2 || '%' ESCAPE '\' OR f.food_name ILIKE '% ' || $2 || '%' ESCAPE '\' THEN 2
+				ELSE 3
+			END,
+			fc.source_food_name ASC,
+			fc.source_food_code ASC
+		LIMIT $4
+	`, releaseID, escaped, query, limit)
 	if err != nil {
-		return nil, fmt.Errorf("query foods: %w", err)
+		return nil, fmt.Errorf("search foods: %w", err)
 	}
 	defer rows.Close()
 
-	items := make([]service.FoodItem, 0, 32)
+	items := make([]service.FoodSummary, 0, limit)
 	for rows.Next() {
-		item, err := scanFood(rows)
-		if err != nil {
+		var item service.FoodSummary
+		if err := rows.Scan(&item.Code, &item.Name); err != nil {
 			return nil, err
 		}
+		item.ID = item.Code
 		items = append(items, item)
 	}
 	if err := rows.Err(); err != nil {
@@ -164,6 +169,64 @@ func (r *CatalogRepository) FindFoodByReleaseAndCode(ctx context.Context, releas
 		return service.FoodItem{}, false, fmt.Errorf("query food by code: %w", err)
 	}
 	return item, true, nil
+}
+
+func (r *CatalogRepository) FindFoodsByReleaseAndCodes(ctx context.Context, releaseID string, codes []string) ([]service.FoodItem, error) {
+	if len(codes) == 0 {
+		return []service.FoodItem{}, nil
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT
+			fc.source_food_code,
+			fc.source_food_name,
+			COALESCE(f.category, ''),
+			f.food_state,
+			fc.source_reference,
+			fc.edible_portion_percent::double precision,
+			fc.energy_kcal::double precision,
+			fc.water_g::double precision,
+			fc.protein_g::double precision,
+			fc.total_fat_g::double precision,
+			fc.carbohydrate_g::double precision,
+			fc.fiber_g::double precision,
+			fc.ash_g::double precision,
+			fc.calcium_mg::double precision,
+			fc.phosphorus_mg::double precision,
+			fc.iron_mg::double precision,
+			fc.sodium_mg::double precision,
+			fc.potassium_mg::double precision,
+			fc.copper_mg::double precision,
+			fc.zinc_mg::double precision,
+			fc.retinol_ug::double precision,
+			fc.beta_carotene_ug::double precision,
+			fc.total_carotene_ug::double precision,
+			fc.thiamin_mg::double precision,
+			fc.riboflavin_mg::double precision,
+			fc.niacin_mg::double precision,
+			fc.vitamin_c_mg::double precision
+		FROM food_composition fc
+		JOIN food f ON f.id = fc.food_id
+		WHERE fc.dataset_release_id = $1::uuid
+		  AND upper(fc.source_food_code) = ANY($2::text[])
+		ORDER BY fc.source_food_code ASC
+	`, releaseID, codes)
+	if err != nil {
+		return nil, fmt.Errorf("query foods by codes: %w", err)
+	}
+	defer rows.Close()
+
+	items := make([]service.FoodItem, 0, len(codes))
+	for rows.Next() {
+		item, err := scanFood(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 func (r *CatalogRepository) ListActiveNutrientDefinitions(ctx context.Context) ([]service.NutrientDefinition, error) {

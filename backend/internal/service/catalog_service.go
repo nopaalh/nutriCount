@@ -7,9 +7,29 @@ import (
 )
 
 var (
-	ErrNoActiveRelease = errors.New("no active TKPI release found")
-	ErrFoodNotFound    = errors.New("food not found")
+	ErrNoActiveRelease     = errors.New("no active TKPI release found")
+	ErrFoodNotFound        = errors.New("food not found")
+	ErrSearchQueryRequired = errors.New("search query parameter 'q' is required")
+	ErrBatchCodesRequired  = errors.New("query parameter 'codes' is required")
+	ErrBatchLimitExceeded  = errors.New("maximum 30 codes per batch request")
 )
+
+const (
+	MaxSearchLimit = 15
+	MaxBatchCodes  = 30
+)
+
+type FoodSummary struct {
+	ID   string `json:"id"`
+	Code string `json:"code"`
+	Name string `json:"name"`
+}
+
+type SearchFoodsResponse struct {
+	Source  string        `json:"source"`
+	Release ReleaseInfo   `json:"release"`
+	Foods   []FoodSummary `json:"foods"`
+}
 
 type ReleaseInfo struct {
 	ID               string  `json:"id"`
@@ -77,8 +97,10 @@ type HealthStatus struct {
 type CatalogRepository interface {
 	FindActiveRelease(ctx context.Context, sourceCode string) (ReleaseInfo, bool, error)
 	FindReleaseByVersion(ctx context.Context, sourceCode, versionLabel string) (ReleaseInfo, bool, error)
-	ListFoodsByRelease(ctx context.Context, releaseID, query, category string) ([]FoodItem, error)
+	CountFoodsByRelease(ctx context.Context, releaseID string) (int, error)
+	SearchFoodsByRelease(ctx context.Context, releaseID, query string, limit int) ([]FoodSummary, error)
 	FindFoodByReleaseAndCode(ctx context.Context, releaseID, code string) (FoodItem, bool, error)
+	FindFoodsByReleaseAndCodes(ctx context.Context, releaseID string, codes []string) ([]FoodItem, error)
 	ListActiveNutrientDefinitions(ctx context.Context) ([]NutrientDefinition, error)
 }
 
@@ -122,31 +144,42 @@ func (s *CatalogService) resolveRelease(ctx context.Context) (ReleaseInfo, error
 }
 
 func (s *CatalogService) CheckHealth(ctx context.Context) (HealthStatus, error) {
-	resp, err := s.ListFoods(ctx, "", "")
+	rel, err := s.resolveRelease(ctx)
+	if err != nil {
+		return HealthStatus{}, err
+	}
+	count, err := s.repo.CountFoodsByRelease(ctx, rel.ID)
 	if err != nil {
 		return HealthStatus{}, err
 	}
 	return HealthStatus{
 		Status:    "ok",
-		Source:    resp.Source,
-		Release:   resp.Release.VersionLabel,
-		FoodCount: len(resp.Foods),
+		Source:    rel.SourceCode,
+		Release:   rel.VersionLabel,
+		FoodCount: count,
 	}, nil
 }
 
-func (s *CatalogService) ListFoods(ctx context.Context, query, category string) (FoodsResponse, error) {
+func (s *CatalogService) SearchFoods(ctx context.Context, query string) (SearchFoodsResponse, error) {
+	trimmed := strings.TrimSpace(query)
+	if trimmed == "" {
+		return SearchFoodsResponse{}, ErrSearchQueryRequired
+	}
 	rel, err := s.resolveRelease(ctx)
 	if err != nil {
-		return FoodsResponse{}, err
+		return SearchFoodsResponse{}, err
 	}
-	items, err := s.repo.ListFoodsByRelease(ctx, rel.ID, strings.TrimSpace(query), strings.TrimSpace(category))
+	items, err := s.repo.SearchFoodsByRelease(ctx, rel.ID, trimmed, MaxSearchLimit)
 	if err != nil {
-		return FoodsResponse{}, err
+		return SearchFoodsResponse{}, err
 	}
 	if items == nil {
-		items = []FoodItem{}
+		items = []FoodSummary{}
 	}
-	return FoodsResponse{
+	if len(items) > MaxSearchLimit {
+		items = items[:MaxSearchLimit]
+	}
+	return SearchFoodsResponse{
 		Source:  rel.SourceCode,
 		Release: rel,
 		Foods:   items,
@@ -170,6 +203,44 @@ func (s *CatalogService) GetFoodByCode(ctx context.Context, code string) (FoodIt
 		return FoodItem{}, ReleaseInfo{}, ErrFoodNotFound
 	}
 	return item, rel, nil
+}
+
+func (s *CatalogService) GetFoodsByCodes(ctx context.Context, rawCodes []string) (FoodsResponse, error) {
+	seen := make(map[string]struct{}, len(rawCodes))
+	normalized := make([]string, 0, len(rawCodes))
+	for _, raw := range rawCodes {
+		code := strings.ToUpper(strings.TrimSpace(raw))
+		if code == "" || strings.Contains(code, "/") {
+			continue
+		}
+		if _, dup := seen[code]; dup {
+			continue
+		}
+		seen[code] = struct{}{}
+		normalized = append(normalized, code)
+		if len(normalized) > MaxBatchCodes {
+			return FoodsResponse{}, ErrBatchLimitExceeded
+		}
+	}
+	if len(normalized) == 0 {
+		return FoodsResponse{}, ErrBatchCodesRequired
+	}
+	rel, err := s.resolveRelease(ctx)
+	if err != nil {
+		return FoodsResponse{}, err
+	}
+	items, err := s.repo.FindFoodsByReleaseAndCodes(ctx, rel.ID, normalized)
+	if err != nil {
+		return FoodsResponse{}, err
+	}
+	if items == nil {
+		items = []FoodItem{}
+	}
+	return FoodsResponse{
+		Source:  rel.SourceCode,
+		Release: rel,
+		Foods:   items,
+	}, nil
 }
 
 func (s *CatalogService) ListNutrientDefinitions(ctx context.Context) ([]NutrientDefinition, error) {
