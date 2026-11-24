@@ -54,12 +54,12 @@ func TestThreeTier_ImportRollbackAndAPI_IsolatedDB(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if err := tx.CreateFoodAndComposition(ctx, relID, service.ImportRow{
+		if err := tx.CreateFoodsAndCompositionsBatch(ctx, relID, []service.ImportRow{{
 			SourceFoodCode:     "RB001",
 			SourceFoodName:     "Rollback Food",
 			Nutrients:          map[string]*float64{},
 			OriginalRecordJSON: `{"A":"RB001"}`,
-		}); err != nil {
+		}}); err != nil {
 			return err
 		}
 		return errors.New("force rollback")
@@ -170,42 +170,107 @@ func TestThreeTier_ImportRollbackAndAPI_IsolatedDB(t *testing.T) {
 		t.Fatalf("GET /api/health unexpected: %d %s", recHealth.Code, recHealth.Body.String())
 	}
 
-	// GET /api/foods -> 30 items, JSON 0 vs null
-	recFoods := httptest.NewRecorder()
-	handler.ServeHTTP(recFoods, httptest.NewRequest(http.MethodGet, "/api/foods", nil))
-	if recFoods.Code != http.StatusOK {
-		t.Fatalf("GET /api/foods want 200, got %d", recFoods.Code)
+	// GET /api/foods without q -> 400 Bad Request (no full catalog dump)
+	recNoQ := httptest.NewRecorder()
+	handler.ServeHTTP(recNoQ, httptest.NewRequest(http.MethodGet, "/api/foods", nil))
+	if recNoQ.Code != http.StatusBadRequest {
+		t.Fatalf("GET /api/foods without q want 400, got %d", recNoQ.Code)
+	}
+
+	// GET /api/foods?q=%25 (SQL wildcard) -> 200 with 0 matches (wildcard escaped)
+	recWildcard := httptest.NewRecorder()
+	handler.ServeHTTP(recWildcard, httptest.NewRequest(http.MethodGet, "/api/foods?q=%25", nil))
+	if recWildcard.Code != http.StatusOK {
+		t.Fatalf("GET /api/foods?q=%%25 want 200, got %d", recWildcard.Code)
+	}
+	var wildResp struct {
+		Foods []map[string]any `json:"foods"`
+	}
+	if err := json.Unmarshal(recWildcard.Body.Bytes(), &wildResp); err != nil || len(wildResp.Foods) != 0 {
+		t.Fatalf("wildcard search must return 0 foods, got err=%v len=%d", err, len(wildResp.Foods))
+	}
+
+	// GET /api/foods?q=a -> capped at 15, only id/code/name (no nutrients)
+	recSearch := httptest.NewRecorder()
+	handler.ServeHTTP(recSearch, httptest.NewRequest(http.MethodGet, "/api/foods?q=a", nil))
+	if recSearch.Code != http.StatusOK {
+		t.Fatalf("GET /api/foods?q=a want 200, got %d", recSearch.Code)
 	}
 	var rawResp struct {
 		Source string           `json:"source"`
 		Foods  []map[string]any `json:"foods"`
 	}
-	if err := json.Unmarshal(recFoods.Body.Bytes(), &rawResp); err != nil {
+	if err := json.Unmarshal(recSearch.Body.Bytes(), &rawResp); err != nil {
 		t.Fatal(err)
 	}
-	if rawResp.Source != "TKPI" || len(rawResp.Foods) != 30 {
-		t.Fatalf("want TKPI with 30 foods, got source=%s len=%d", rawResp.Source, len(rawResp.Foods))
+	if rawResp.Source != "TKPI" || len(rawResp.Foods) == 0 || len(rawResp.Foods) > service.MaxSearchLimit {
+		t.Fatalf("want TKPI with 1..15 foods, got source=%s len=%d", rawResp.Source, len(rawResp.Foods))
 	}
-	byCode := map[string]map[string]any{}
 	for _, f := range rawResp.Foods {
-		byCode[f["code"].(string)] = f
-	}
-	if byCode["AR001"]["energy"] != float64(357) || byCode["AR001"]["totalCarotene"] != float64(0) {
-		t.Fatalf("AR001 mismatch: %+v", byCode["AR001"])
-	}
-	if byCode["AR002"]["totalCarotene"] != float64(0) {
-		t.Fatalf("AR002 totalCarotene want 0, got %#v", byCode["AR002"]["totalCarotene"])
-	}
-	if val, exists := byCode["AR002"]["potassium"]; !exists || val != nil {
-		t.Fatalf("AR002 potassium want explicit JSON null, got exists=%v val=%#v", exists, val)
+		if len(f) != 3 || f["id"] == nil || f["code"] == nil || f["name"] == nil {
+			t.Fatalf("search result must contain only id, code, name; got %+v", f)
+		}
+		if _, hasEnergy := f["energy"]; hasEnergy {
+			t.Fatalf("search result must not expose nutrient values: %+v", f)
+		}
 	}
 
-	// Search ?q=AR001 and ?category=Serealia
+	// Search ?q=AR001 returns AR001 summary
 	recQ := httptest.NewRecorder()
 	handler.ServeHTTP(recQ, httptest.NewRequest(http.MethodGet, "/api/foods?q=AR001", nil))
-	var qResp service.FoodsResponse
+	var qResp service.SearchFoodsResponse
 	if err := json.Unmarshal(recQ.Body.Bytes(), &qResp); err != nil || len(qResp.Foods) != 1 || qResp.Foods[0].Code != "AR001" {
 		t.Fatalf("search ?q=AR001 failed: err=%v len=%d", err, len(qResp.Foods))
+	}
+
+	// GET /api/foods/AR001 & /api/foods/AR002 -> full 21 nutrients, JSON 0 vs null preserved
+	for _, tc := range []struct {
+		code       string
+		checkFn    func(t *testing.T, food map[string]any)
+	}{
+		{
+			code: "AR001",
+			checkFn: func(t *testing.T, food map[string]any) {
+				if food["energy"] != float64(357) || food["totalCarotene"] != float64(0) {
+					t.Fatalf("AR001 mismatch: %+v", food)
+				}
+			},
+		},
+		{
+			code: "AR002",
+			checkFn: func(t *testing.T, food map[string]any) {
+				if food["totalCarotene"] != float64(0) {
+					t.Fatalf("AR002 totalCarotene want 0, got %#v", food["totalCarotene"])
+				}
+				if val, exists := food["potassium"]; !exists || val != nil {
+					t.Fatalf("AR002 potassium want explicit JSON null, got exists=%v val=%#v", exists, val)
+				}
+			},
+		},
+	} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/foods/"+tc.code, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /api/foods/%s want 200, got %d", tc.code, rec.Code)
+		}
+		var detailResp struct {
+			Food map[string]any `json:"food"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &detailResp); err != nil {
+			t.Fatal(err)
+		}
+		tc.checkFn(t, detailResp.Food)
+	}
+
+	// GET /api/foods/batch?codes=AR001,AR002 -> single batch query returning both full items
+	recBatch := httptest.NewRecorder()
+	handler.ServeHTTP(recBatch, httptest.NewRequest(http.MethodGet, "/api/foods/batch?codes=AR001,AR002,UNKNOWN", nil))
+	if recBatch.Code != http.StatusOK {
+		t.Fatalf("GET /api/foods/batch want 200, got %d", recBatch.Code)
+	}
+	var batchResp service.FoodsResponse
+	if err := json.Unmarshal(recBatch.Body.Bytes(), &batchResp); err != nil || len(batchResp.Foods) != 2 {
+		t.Fatalf("GET /api/foods/batch failed: err=%v len=%d", err, len(batchResp.Foods))
 	}
 
 	// GET /api/nutrients -> 21 definitions
