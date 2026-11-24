@@ -112,109 +112,161 @@ func (r *tkpiImportTxRepository) CreateRelease(ctx context.Context, params servi
 	return releaseID, nil
 }
 
-func (r *tkpiImportTxRepository) FindCompositionFoodID(ctx context.Context, releaseID, sourceFoodCode string) (string, bool, error) {
-	var foodID string
-	err := r.tx.QueryRow(ctx, `
-		SELECT food_id::text
+func (r *tkpiImportTxRepository) ListCompositionFoodIDsByRelease(ctx context.Context, releaseID string) (map[string]string, error) {
+	rows, err := r.tx.Query(ctx, `
+		SELECT source_food_code, food_id::text
 		FROM food_composition
-		WHERE dataset_release_id = $1::uuid AND source_food_code = $2
-	`, releaseID, sourceFoodCode).Scan(&foodID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", false, nil
-	}
+		WHERE dataset_release_id = $1::uuid
+	`, releaseID)
 	if err != nil {
-		return "", false, err
+		return nil, err
 	}
-	return foodID, true, nil
+	defer rows.Close()
+
+	out := make(map[string]string)
+	for rows.Next() {
+		var code, foodID string
+		if err := rows.Scan(&code, &foodID); err != nil {
+			return nil, err
+		}
+		out[code] = foodID
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
-func (r *tkpiImportTxRepository) CreateFoodAndComposition(ctx context.Context, releaseID string, row service.ImportRow) error {
-	var foodID string
-	err := r.tx.QueryRow(ctx, `
-		INSERT INTO food (food_name, category, food_state)
-		VALUES ($1, $2, $3)
-		RETURNING id::text
-	`, row.SourceFoodName, row.Category, row.FoodState).Scan(&foodID)
-	if err != nil {
-		return fmt.Errorf("insert food %s: %w", row.SourceFoodCode, err)
+func (r *tkpiImportTxRepository) CreateFoodsAndCompositionsBatch(ctx context.Context, releaseID string, rows []service.ImportRow) error {
+	if len(rows) == 0 {
+		return nil
 	}
 
-	_, err = r.tx.Exec(ctx, `
-		INSERT INTO food_composition (
-			food_id,
-			dataset_release_id,
-			source_food_code,
-			source_food_name,
-			source_reference,
-			edible_portion_percent,
-			energy_kcal, water_g, protein_g, total_fat_g, carbohydrate_g, fiber_g, ash_g,
-			calcium_mg, phosphorus_mg, iron_mg, sodium_mg, potassium_mg, copper_mg, zinc_mg,
-			retinol_ug, beta_carotene_ug, total_carotene_ug,
-			thiamin_mg, riboflavin_mg, niacin_mg, vitamin_c_mg,
-			original_record,
-			nutrient_flags
+	foodBatch := &pgx.Batch{}
+	for _, row := range rows {
+		foodBatch.Queue(`
+			INSERT INTO food (food_name, category, food_state)
+			VALUES ($1, $2, $3)
+			RETURNING id::text
+		`, row.SourceFoodName, row.Category, row.FoodState)
+	}
+
+	foodIDs := make([]string, len(rows))
+	br := r.tx.SendBatch(ctx, foodBatch)
+	for i, row := range rows {
+		if err := br.QueryRow().Scan(&foodIDs[i]); err != nil {
+			_ = br.Close()
+			return fmt.Errorf("insert food %s: %w", row.SourceFoodCode, err)
+		}
+	}
+	if err := br.Close(); err != nil {
+		return fmt.Errorf("close food insert batch: %w", err)
+	}
+
+	compBatch := &pgx.Batch{}
+	for i, row := range rows {
+		compBatch.Queue(`
+			INSERT INTO food_composition (
+				food_id,
+				dataset_release_id,
+				source_food_code,
+				source_food_name,
+				source_reference,
+				edible_portion_percent,
+				energy_kcal, water_g, protein_g, total_fat_g, carbohydrate_g, fiber_g, ash_g,
+				calcium_mg, phosphorus_mg, iron_mg, sodium_mg, potassium_mg, copper_mg, zinc_mg,
+				retinol_ug, beta_carotene_ug, total_carotene_ug,
+				thiamin_mg, riboflavin_mg, niacin_mg, vitamin_c_mg,
+				original_record,
+				nutrient_flags
+			)
+			VALUES (
+				$1::uuid, $2::uuid, $3, $4, $5, $6,
+				$7, $8, $9, $10, $11, $12, $13,
+				$14, $15, $16, $17, $18, $19, $20,
+				$21, $22, $23,
+				$24, $25, $26, $27,
+				$28::jsonb,
+				'{}'::jsonb
+			)
+		`,
+			foodIDs[i], releaseID, row.SourceFoodCode, row.SourceFoodName, row.SourceReference, row.EdiblePortionPercent,
+			row.Nutrients["energy_kcal"], row.Nutrients["water_g"], row.Nutrients["protein_g"], row.Nutrients["total_fat_g"],
+			row.Nutrients["carbohydrate_g"], row.Nutrients["fiber_g"], row.Nutrients["ash_g"],
+			row.Nutrients["calcium_mg"], row.Nutrients["phosphorus_mg"], row.Nutrients["iron_mg"], row.Nutrients["sodium_mg"],
+			row.Nutrients["potassium_mg"], row.Nutrients["copper_mg"], row.Nutrients["zinc_mg"],
+			row.Nutrients["retinol_ug"], row.Nutrients["beta_carotene_ug"], row.Nutrients["total_carotene_ug"],
+			row.Nutrients["thiamin_mg"], row.Nutrients["riboflavin_mg"], row.Nutrients["niacin_mg"], row.Nutrients["vitamin_c_mg"],
+			row.OriginalRecordJSON,
 		)
-		VALUES (
-			$1::uuid, $2::uuid, $3, $4, $5, $6,
-			$7, $8, $9, $10, $11, $12, $13,
-			$14, $15, $16, $17, $18, $19, $20,
-			$21, $22, $23,
-			$24, $25, $26, $27,
-			$28::jsonb,
-			'{}'::jsonb
-		)
-	`,
-		foodID, releaseID, row.SourceFoodCode, row.SourceFoodName, row.SourceReference, row.EdiblePortionPercent,
-		row.Nutrients["energy_kcal"], row.Nutrients["water_g"], row.Nutrients["protein_g"], row.Nutrients["total_fat_g"],
-		row.Nutrients["carbohydrate_g"], row.Nutrients["fiber_g"], row.Nutrients["ash_g"],
-		row.Nutrients["calcium_mg"], row.Nutrients["phosphorus_mg"], row.Nutrients["iron_mg"], row.Nutrients["sodium_mg"],
-		row.Nutrients["potassium_mg"], row.Nutrients["copper_mg"], row.Nutrients["zinc_mg"],
-		row.Nutrients["retinol_ug"], row.Nutrients["beta_carotene_ug"], row.Nutrients["total_carotene_ug"],
-		row.Nutrients["thiamin_mg"], row.Nutrients["riboflavin_mg"], row.Nutrients["niacin_mg"], row.Nutrients["vitamin_c_mg"],
-		row.OriginalRecordJSON,
-	)
-	if err != nil {
-		return fmt.Errorf("insert food_composition %s: %w", row.SourceFoodCode, err)
+	}
+
+	cbr := r.tx.SendBatch(ctx, compBatch)
+	for _, row := range rows {
+		if _, err := cbr.Exec(); err != nil {
+			_ = cbr.Close()
+			return fmt.Errorf("insert food_composition %s: %w", row.SourceFoodCode, err)
+		}
+	}
+	if err := cbr.Close(); err != nil {
+		return fmt.Errorf("close food_composition insert batch: %w", err)
 	}
 	return nil
 }
 
-func (r *tkpiImportTxRepository) UpdateFoodAndComposition(ctx context.Context, releaseID, existingFoodID string, row service.ImportRow) error {
-	_, err := r.tx.Exec(ctx, `
-		UPDATE food
-		SET food_name = $2,
-			category = $3,
-			food_state = $4
-		WHERE id = $1::uuid
-	`, existingFoodID, row.SourceFoodName, row.Category, row.FoodState)
-	if err != nil {
-		return fmt.Errorf("update food %s: %w", row.SourceFoodCode, err)
+func (r *tkpiImportTxRepository) UpdateFoodsAndCompositionsBatch(ctx context.Context, releaseID string, items []service.ExistingImportRow) error {
+	if len(items) == 0 {
+		return nil
 	}
 
-	_, err = r.tx.Exec(ctx, `
-		UPDATE food_composition
-		SET source_food_name = $3,
-			source_reference = $4,
-			edible_portion_percent = $5,
-			energy_kcal = $6, water_g = $7, protein_g = $8, total_fat_g = $9, carbohydrate_g = $10, fiber_g = $11, ash_g = $12,
-			calcium_mg = $13, phosphorus_mg = $14, iron_mg = $15, sodium_mg = $16, potassium_mg = $17, copper_mg = $18, zinc_mg = $19,
-			retinol_ug = $20, beta_carotene_ug = $21, total_carotene_ug = $22,
-			thiamin_mg = $23, riboflavin_mg = $24, niacin_mg = $25, vitamin_c_mg = $26,
-			original_record = $27::jsonb,
-			nutrient_flags = '{}'::jsonb
-		WHERE dataset_release_id = $1::uuid AND source_food_code = $2
-	`,
-		releaseID, row.SourceFoodCode, row.SourceFoodName, row.SourceReference, row.EdiblePortionPercent,
-		row.Nutrients["energy_kcal"], row.Nutrients["water_g"], row.Nutrients["protein_g"], row.Nutrients["total_fat_g"],
-		row.Nutrients["carbohydrate_g"], row.Nutrients["fiber_g"], row.Nutrients["ash_g"],
-		row.Nutrients["calcium_mg"], row.Nutrients["phosphorus_mg"], row.Nutrients["iron_mg"], row.Nutrients["sodium_mg"],
-		row.Nutrients["potassium_mg"], row.Nutrients["copper_mg"], row.Nutrients["zinc_mg"],
-		row.Nutrients["retinol_ug"], row.Nutrients["beta_carotene_ug"], row.Nutrients["total_carotene_ug"],
-		row.Nutrients["thiamin_mg"], row.Nutrients["riboflavin_mg"], row.Nutrients["niacin_mg"], row.Nutrients["vitamin_c_mg"],
-		row.OriginalRecordJSON,
-	)
-	if err != nil {
-		return fmt.Errorf("update food_composition %s: %w", row.SourceFoodCode, err)
+	batch := &pgx.Batch{}
+	for _, item := range items {
+		row := item.Row
+		batch.Queue(`
+			UPDATE food
+			SET food_name = $2,
+				category = $3,
+				food_state = $4
+			WHERE id = $1::uuid
+		`, item.ExistingFoodID, row.SourceFoodName, row.Category, row.FoodState)
+
+		batch.Queue(`
+			UPDATE food_composition
+			SET source_food_name = $3,
+				source_reference = $4,
+				edible_portion_percent = $5,
+				energy_kcal = $6, water_g = $7, protein_g = $8, total_fat_g = $9, carbohydrate_g = $10, fiber_g = $11, ash_g = $12,
+				calcium_mg = $13, phosphorus_mg = $14, iron_mg = $15, sodium_mg = $16, potassium_mg = $17, copper_mg = $18, zinc_mg = $19,
+				retinol_ug = $20, beta_carotene_ug = $21, total_carotene_ug = $22,
+				thiamin_mg = $23, riboflavin_mg = $24, niacin_mg = $25, vitamin_c_mg = $26,
+				original_record = $27::jsonb,
+				nutrient_flags = '{}'::jsonb
+			WHERE dataset_release_id = $1::uuid AND source_food_code = $2
+		`,
+			releaseID, row.SourceFoodCode, row.SourceFoodName, row.SourceReference, row.EdiblePortionPercent,
+			row.Nutrients["energy_kcal"], row.Nutrients["water_g"], row.Nutrients["protein_g"], row.Nutrients["total_fat_g"],
+			row.Nutrients["carbohydrate_g"], row.Nutrients["fiber_g"], row.Nutrients["ash_g"],
+			row.Nutrients["calcium_mg"], row.Nutrients["phosphorus_mg"], row.Nutrients["iron_mg"], row.Nutrients["sodium_mg"],
+			row.Nutrients["potassium_mg"], row.Nutrients["copper_mg"], row.Nutrients["zinc_mg"],
+			row.Nutrients["retinol_ug"], row.Nutrients["beta_carotene_ug"], row.Nutrients["total_carotene_ug"],
+			row.Nutrients["thiamin_mg"], row.Nutrients["riboflavin_mg"], row.Nutrients["niacin_mg"], row.Nutrients["vitamin_c_mg"],
+			row.OriginalRecordJSON,
+		)
+	}
+
+	br := r.tx.SendBatch(ctx, batch)
+	for _, item := range items {
+		if _, err := br.Exec(); err != nil {
+			_ = br.Close()
+			return fmt.Errorf("update food %s: %w", item.Row.SourceFoodCode, err)
+		}
+		if _, err := br.Exec(); err != nil {
+			_ = br.Close()
+			return fmt.Errorf("update food_composition %s: %w", item.Row.SourceFoodCode, err)
+		}
+	}
+	if err := br.Close(); err != nil {
+		return fmt.Errorf("close update batch: %w", err)
 	}
 	return nil
 }

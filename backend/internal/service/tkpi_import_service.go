@@ -98,6 +98,11 @@ type ReleaseValidationStats struct {
 	NonEmptyFlags int
 }
 
+type ExistingImportRow struct {
+	ExistingFoodID string
+	Row            ImportRow
+}
+
 // ImportTxRepository defines persistence primitives executed inside a single transaction.
 // It contains no business rules; all guards and activation decisions live in TKPIImportService.
 type ImportTxRepository interface {
@@ -105,9 +110,9 @@ type ImportTxRepository interface {
 	FindActiveReleaseVersion(ctx context.Context, dataSourceID string) (string, bool, error)
 	FindReleaseBySourceAndVersion(ctx context.Context, dataSourceID, versionLabel string) (ExistingRelease, bool, error)
 	CreateRelease(ctx context.Context, params CreateReleaseParams) (string, error)
-	FindCompositionFoodID(ctx context.Context, releaseID, sourceFoodCode string) (string, bool, error)
-	CreateFoodAndComposition(ctx context.Context, releaseID string, row ImportRow) error
-	UpdateFoodAndComposition(ctx context.Context, releaseID, existingFoodID string, row ImportRow) error
+	ListCompositionFoodIDsByRelease(ctx context.Context, releaseID string) (map[string]string, error)
+	CreateFoodsAndCompositionsBatch(ctx context.Context, releaseID string, rows []ImportRow) error
+	UpdateFoodsAndCompositionsBatch(ctx context.Context, releaseID string, rows []ExistingImportRow) error
 	GetReleaseValidationStats(ctx context.Context, releaseID string) (ReleaseValidationStats, error)
 	ActivateRelease(ctx context.Context, releaseID string) error
 	CountFoods(ctx context.Context) (int, error)
@@ -299,26 +304,37 @@ func (s *TKPIImportService) ImportPilotCSV(ctx context.Context, opts ImportOptio
 			releaseID = existing.ID
 		}
 
-		insertedCount := 0
-		updatedCount := 0
+		existingByCode, err := tx.ListCompositionFoodIDsByRelease(ctx, releaseID)
+		if err != nil {
+			return fmt.Errorf("list existing food_composition: %w", err)
+		}
+
+		toInsert := make([]ImportRow, 0, len(rows))
+		toUpdate := make([]ExistingImportRow, 0, len(rows))
 		for _, row := range rows {
-			existingFoodID, exists, err := tx.FindCompositionFoodID(ctx, releaseID, row.SourceFoodCode)
-			if err != nil {
-				return fmt.Errorf("lookup food_composition %s: %w", row.SourceFoodCode, err)
-			}
-			if !exists {
-				if err := tx.CreateFoodAndComposition(ctx, releaseID, row); err != nil {
-					return err
-				}
-				insertedCount++
-			} else {
+			if existingFoodID, exists := existingByCode[row.SourceFoodCode]; exists {
 				// Idempotent update reusing existing food_id avoids orphan food rows.
-				if err := tx.UpdateFoodAndComposition(ctx, releaseID, existingFoodID, row); err != nil {
-					return err
-				}
-				updatedCount++
+				toUpdate = append(toUpdate, ExistingImportRow{
+					ExistingFoodID: existingFoodID,
+					Row:            row,
+				})
+			} else {
+				toInsert = append(toInsert, row)
 			}
 		}
+
+		if len(toInsert) > 0 {
+			if err := tx.CreateFoodsAndCompositionsBatch(ctx, releaseID, toInsert); err != nil {
+				return err
+			}
+		}
+		if len(toUpdate) > 0 {
+			if err := tx.UpdateFoodsAndCompositionsBatch(ctx, releaseID, toUpdate); err != nil {
+				return err
+			}
+		}
+		insertedCount := len(toInsert)
+		updatedCount := len(toUpdate)
 
 		// Post-import in-transaction validation before activation.
 		stats, err := tx.GetReleaseValidationStats(ctx, releaseID)
