@@ -25,12 +25,17 @@ import { useNutrition } from "../store/useNutritionStore";
 import "./FoodDiaryPreviewPage.css";
 
 export default function FoodDiaryPreviewPage() {
-  const { entries, add, update, remove } = useNutrition();
-  const { foods, categories, loading, error, load } = useFoodCatalog();
+  const { entries, addWithWeight, update, remove } = useNutrition();
+  const { foodsById, loading, error, ensureFood, hydrateEntries } =
+    useFoodCatalog();
+
+  const entryIdsKey = entries.map((e) => e.id).join(",");
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (entries.length) {
+      void hydrateEntries(entries.map((e) => e.id));
+    }
+  }, [entryIdsKey, hydrateEntries]);
 
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -67,9 +72,12 @@ export default function FoodDiaryPreviewPage() {
   }, []);
 
   const selected = entries.flatMap((entry) => {
-    const food = foods.find((item) => item.id === entry.id);
+    const food = foodsById[entry.id];
     return food ? [{ ...food, weight: entry.weight }] : [];
   });
+  const categories = [
+    ...new Set(selected.map((food) => food.category).filter(Boolean)),
+  ];
   const computedTotals = calculateNutrientTotals(selected);
   const totals = {
     energy: computedTotals.energy.value,
@@ -128,20 +136,15 @@ export default function FoodDiaryPreviewPage() {
     );
   }
 
-  function addFood(id: string, amount: number) {
-    if (
-      !foods.some((food) => food.id === id) ||
-      !Number.isFinite(amount) ||
-      amount <= 0 ||
-      amount > 100000
-    ) {
+  async function addFood(id: string, amount: number) {
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 100000) {
       return;
     }
-    const existingWeight = Number(
-      entries.find((entry) => entry.id === id)?.weight ?? 0,
-    );
-    add(id);
-    update(id, existingWeight + amount);
+    const food = await ensureFood(id);
+    if (!food) {
+      return;
+    }
+    addWithWeight(food.id, amount);
   }
 
   function exportCsv() {
@@ -208,23 +211,23 @@ export default function FoodDiaryPreviewPage() {
               fontSize: "14px",
             }}
           >
-            <span>Gagal memuat katalog TKPI: {error}</span>
+            <span>Gagal memuat detail bahan TKPI: {error}</span>
             <button
               type="button"
               className="diary-button"
-              onClick={() => void load(true)}
+              onClick={() => void hydrateEntries(entries.map((e) => e.id))}
             >
               Coba lagi
             </button>
           </div>
         )}
 
-        {loading && !foods.length && (
+        {loading && entries.length > selected.length && (
           <p
             role="status"
             style={{ marginBottom: "12px", color: "#64748b", fontSize: "14px" }}
           >
-            Memuat katalog 30 bahan pilot TKPI...
+            Memuat detail gizi bahan tersimpan...
           </p>
         )}
 
@@ -395,7 +398,6 @@ export default function FoodDiaryPreviewPage() {
 
         <AddFoodDialog
           ref={dialogRef}
-          foods={foods}
           onAddFood={addFood}
           onClose={() => {
             if (window.location.hash === "#/preview/add") {

@@ -17,15 +17,20 @@ const nutrients = [
 
 export default function DashboardPage() {
   const { entries, clear } = useNutrition();
-  const { foods, loading, error, release, load } = useFoodCatalog();
+  const { foodsById, loading, error, release, hydrateEntries } =
+    useFoodCatalog();
   const [showAnalysis, setShowAnalysis] = useState(true);
 
+  const entryIdsKey = entries.map((e) => e.id).join(",");
+
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (entries.length) {
+      void hydrateEntries(entries.map((e) => e.id));
+    }
+  }, [entryIdsKey, hydrateEntries]);
 
   const selected = entries.flatMap((entry) => {
-    const food = foods.find((item) => item.id === entry.id);
+    const food = foodsById[entry.id];
     return food ? [{ ...food, weight: entry.weight }] : [];
   });
 
@@ -116,23 +121,23 @@ export default function DashboardPage() {
             fontSize: "14px",
           }}
         >
-          <span>Gagal memuat katalog TKPI: {error}</span>
+          <span>Gagal memuat detail bahan TKPI: {error}</span>
           <button
             type="button"
             className="dashboard-action"
-            onClick={() => void load(true)}
+            onClick={() => void hydrateEntries(entries.map((e) => e.id))}
           >
             Coba lagi
           </button>
         </div>
       )}
 
-      {loading && !foods.length && (
+      {loading && entries.length > selected.length && (
         <p
           role="status"
           style={{ marginBottom: "14px", color: "#64748b", fontSize: "14px" }}
         >
-          Memuat katalog 30 bahan pilot TKPI...
+          Memuat detail gizi bahan tersimpan...
         </p>
       )}
 
