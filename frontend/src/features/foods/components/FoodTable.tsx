@@ -1,5 +1,4 @@
 import { Apple, Trash2 } from "lucide-react";
-import { useFoodCatalog } from "../data/useFoodCatalog";
 import {
   calculateNutrientTotals,
   nutrientRows,
@@ -15,8 +14,7 @@ const columnLabels: Record<string, string> = {
 };
 
 export function FoodTable({ selected }: { selected: SelectedFood[] }) {
-  const { entries, replace, update, remove } = useNutrition();
-  const foods = useFoodCatalog((state) => state.foods);
+  const { update, remove } = useNutrition();
   const totals = calculateNutrientTotals(selected);
 
   return (
@@ -47,25 +45,8 @@ export function FoodTable({ selected }: { selected: SelectedFood[] }) {
             <tbody>
               {selected.map((food) => (
                 <tr key={food.id}>
-                  <th scope="row" className="editable-cell">
-                    <select
-                      aria-label={`Replace ${food.name}`}
-                      value={food.id}
-                      onChange={(e) => replace(food.id, e.target.value)}
-                    >
-                      {foods.map((option) => (
-                        <option
-                          key={option.id}
-                          value={option.id}
-                          disabled={
-                            option.id !== food.id &&
-                            entries.some((entry) => entry.id === option.id)
-                          }
-                        >
-                          {option.code} · {option.name}
-                        </option>
-                      ))}
-                    </select>
+                  <th scope="row">
+                    {food.code} · {food.name}
                   </th>
 
                   <td title="Bagian Dapat Dimakan (informasi saja, tidak dikalikan ke berat)">
