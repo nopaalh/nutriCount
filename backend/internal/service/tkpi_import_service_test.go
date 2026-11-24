@@ -115,20 +115,25 @@ func (f *fakeImportTx) FindReleaseBySourceAndVersion(_ context.Context, _, _ str
 func (f *fakeImportTx) CreateRelease(_ context.Context, _ CreateReleaseParams) (string, error) {
 	return "rel-new", nil
 }
-func (f *fakeImportTx) FindCompositionFoodID(_ context.Context, _, code string) (string, bool, error) {
-	id, ok := f.compositions[code]
-	return id, ok, nil
-}
-func (f *fakeImportTx) CreateFoodAndComposition(_ context.Context, _ string, row ImportRow) error {
-	f.createCalls++
-	if f.failOnCreateAt > 0 && f.createCalls == f.failOnCreateAt {
-		return errors.New("simulated db write error")
+func (f *fakeImportTx) ListCompositionFoodIDsByRelease(_ context.Context, _ string) (map[string]string, error) {
+	out := make(map[string]string, len(f.compositions))
+	for k, v := range f.compositions {
+		out[k] = v
 	}
-	f.foodsCount++
-	f.compositions[row.SourceFoodCode] = "food-" + row.SourceFoodCode
+	return out, nil
+}
+func (f *fakeImportTx) CreateFoodsAndCompositionsBatch(_ context.Context, _ string, rows []ImportRow) error {
+	for _, row := range rows {
+		f.createCalls++
+		if f.failOnCreateAt > 0 && f.createCalls == f.failOnCreateAt {
+			return errors.New("simulated db write error")
+		}
+		f.foodsCount++
+		f.compositions[row.SourceFoodCode] = "food-" + row.SourceFoodCode
+	}
 	return nil
 }
-func (f *fakeImportTx) UpdateFoodAndComposition(_ context.Context, _, _ string, _ ImportRow) error {
+func (f *fakeImportTx) UpdateFoodsAndCompositionsBatch(_ context.Context, _ string, _ []ExistingImportRow) error {
 	return nil
 }
 func (f *fakeImportTx) GetReleaseValidationStats(_ context.Context, _ string) (ReleaseValidationStats, error) {
