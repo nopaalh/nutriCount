@@ -78,6 +78,44 @@ services:
       start_period: 5s
     restart: unless-stopped
 
+  frontend-dev:
+    profiles: ["dev"]
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: dev
+    environment:
+      VITE_API_PROXY_TARGET: http://backend:8080
+    ports:
+      - "127.0.0.1:${FRONTEND_DEV_PORT:-5173}:5173"
+    develop:
+      watch:
+        - action: sync
+          path: ./frontend/src
+          target: /app/src
+          ignore:
+            - "**/.env"
+            - "**/.env.*"
+            - "!**/.env.example"
+        - action: sync
+          path: ./frontend/public
+          target: /app/public
+          ignore:
+            - "**/.env"
+            - "**/.env.*"
+            - "!**/.env.example"
+        - action: sync
+          path: ./frontend/index.html
+          target: /app/index.html
+        - action: rebuild
+          path: ./frontend/package.json
+        - action: rebuild
+          path: ./frontend/vite.config.ts
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
   importer:
     profiles: ["tools"]
     build:
