@@ -212,12 +212,12 @@
 @media (max-width: 760px) {
   .food-entry-row {
     display: grid;
-    grid-template-columns: 40px minmax(0, 1fr) auto 32px;
+    grid-template-columns: 40px minmax(0, 1fr) auto 44px;
     grid-template-areas:
       "icon name energy remove"
       "icon portion energy remove";
     gap: 4px 10px;
-    padding: 14px 12px;
+    padding: 12px;
   }
 
   .food-entry-row .food-entry-name {
@@ -272,15 +272,20 @@
 
   .food-entry-row .food-entry-weight {
     flex: 0 0 auto;
-    gap: 2px;
-    padding: 0;
-    border: 0;
+    min-height: 44px;
+    gap: 3px;
+    padding: 0 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    background: #fff;
   }
 
   .food-entry-row .food-entry-weight input {
-    width: 38px;
+    width: 48px;
+    min-height: 36px;
     text-align: right;
     font-size: 16px;
+    font-weight: 600;
   }
 
   .food-entry-row .food-entry-weight > span {
@@ -294,8 +299,8 @@
 
   .food-entry-row > button.food-entry-remove {
     grid-area: remove;
-    width: 32px;
-    height: 32px;
+    width: 44px;
+    height: 44px;
   }
 
   .food-entry-row > button.food-entry-remove svg {
