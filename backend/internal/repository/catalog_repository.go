@@ -21,6 +21,10 @@ func NewCatalogRepository(pool *pgxpool.Pool) *CatalogRepository {
 	return &CatalogRepository{pool: pool}
 }
 
+func (r *CatalogRepository) Ping(ctx context.Context) error {
+	return r.pool.Ping(ctx)
+}
+
 func (r *CatalogRepository) FindActiveRelease(ctx context.Context, sourceCode string) (service.ReleaseInfo, bool, error) {
 	var rel service.ReleaseInfo
 	err := r.pool.QueryRow(ctx, `

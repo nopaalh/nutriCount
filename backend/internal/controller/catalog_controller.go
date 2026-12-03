@@ -13,6 +13,7 @@ import (
 
 // CatalogService defines the service contract consumed by CatalogController.
 type CatalogService interface {
+	CheckReadiness(ctx context.Context) error
 	CheckHealth(ctx context.Context) (service.HealthStatus, error)
 	SearchFoods(ctx context.Context, query string) (service.SearchFoodsResponse, error)
 	GetFoodByCode(ctx context.Context, code string) (service.FoodItem, service.ReleaseInfo, error)
@@ -31,6 +32,7 @@ func NewCatalogController(svc CatalogService) *CatalogController {
 
 func (c *CatalogController) Routes() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("/api/ready", c.handleReady)
 	mux.HandleFunc("/api/health", c.handleHealth)
 	mux.HandleFunc("/api/foods", c.handleFoods)
 	mux.HandleFunc("/api/foods/batch", c.handleFoodsBatch)
@@ -56,6 +58,21 @@ func withReadOnlyAndCORS(next http.Handler) http.Handler {
 			return
 		}
 		next.ServeHTTP(w, r)
+	})
+}
+
+func (c *CatalogController) handleReady(w http.ResponseWriter, r *http.Request) {
+	if err := c.svc.CheckReadiness(r.Context()); err != nil {
+		log.Printf("readiness check failed: %v", err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
+			"status": "error",
+			"error":  "database unavailable",
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{
+		"status":   "ok",
+		"database": "ok",
 	})
 }
 

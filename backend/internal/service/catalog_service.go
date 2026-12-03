@@ -95,6 +95,7 @@ type HealthStatus struct {
 
 // CatalogRepository defines the pure persistence contract required by CatalogService.
 type CatalogRepository interface {
+	Ping(ctx context.Context) error
 	FindActiveRelease(ctx context.Context, sourceCode string) (ReleaseInfo, bool, error)
 	FindReleaseByVersion(ctx context.Context, sourceCode, versionLabel string) (ReleaseInfo, bool, error)
 	CountFoodsByRelease(ctx context.Context, releaseID string) (int, error)
@@ -141,6 +142,10 @@ func (s *CatalogService) resolveRelease(ctx context.Context) (ReleaseInfo, error
 		return ReleaseInfo{}, ErrNoActiveRelease
 	}
 	return rel, nil
+}
+
+func (s *CatalogService) CheckReadiness(ctx context.Context) error {
+	return s.repo.Ping(ctx)
 }
 
 func (s *CatalogService) CheckHealth(ctx context.Context) (HealthStatus, error) {

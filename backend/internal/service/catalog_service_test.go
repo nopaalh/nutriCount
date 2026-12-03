@@ -19,6 +19,10 @@ type fakeCatalogRepo struct {
 	err        error
 }
 
+func (f *fakeCatalogRepo) Ping(_ context.Context) error {
+	return f.err
+}
+
 func (f *fakeCatalogRepo) FindActiveRelease(_ context.Context, _ string) (ReleaseInfo, bool, error) {
 	if f.err != nil {
 		return ReleaseInfo{}, false, f.err

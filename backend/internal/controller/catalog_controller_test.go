@@ -21,6 +21,9 @@ type stubCatalogService struct {
 	err        error
 }
 
+func (s stubCatalogService) CheckReadiness(context.Context) error {
+	return s.err
+}
 func (s stubCatalogService) CheckHealth(context.Context) (service.HealthStatus, error) {
 	return s.health, s.err
 }
@@ -100,5 +103,20 @@ func TestCatalogController_ReadOnlyAndHealthRedaction(t *testing.T) {
 	h404.ServeHTTP(rec404, httptest.NewRequest(http.MethodGet, "/api/foods/NOPE", nil))
 	if rec404.Code != http.StatusNotFound {
 		t.Fatalf("GET /api/foods/NOPE want 404, got %d", rec404.Code)
+	}
+
+	// 7. /api/ready returns 200 when DB is reachable and 503 with redacted error on DB failure
+	recReadyOK := httptest.NewRecorder()
+	h.ServeHTTP(recReadyOK, httptest.NewRequest(http.MethodGet, "/api/ready", nil))
+	if recReadyOK.Code != http.StatusOK {
+		t.Fatalf("GET /api/ready want 200, got %d", recReadyOK.Code)
+	}
+	recReadyErr := httptest.NewRecorder()
+	h500.ServeHTTP(recReadyErr, httptest.NewRequest(http.MethodGet, "/api/ready", nil))
+	if recReadyErr.Code != http.StatusServiceUnavailable {
+		t.Fatalf("GET /api/ready on DB error want 503, got %d", recReadyErr.Code)
+	}
+	if strings.Contains(recReadyErr.Body.String(), "secret host detail") {
+		t.Fatalf("internal error leaked in /api/ready response: %s", recReadyErr.Body.String())
 	}
 }
