@@ -798,8 +798,11 @@ footer svg {
   .topbar {
     padding: 0 25px;
   }
+  .stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .dashboard-grid {
-    grid-template-columns: minmax(0, 1fr) 280px;
+    grid-template-columns: minmax(0, 1fr);
   }
   .table-head,
   .food-row {
@@ -1722,4 +1725,13 @@ footer svg {
   height: 28px;
   flex: none;
   object-fit: contain;
+}
+
+@media (min-width: 761px) and (max-width: 1050px) {
+  .nutrition-sheet th:first-child {
+    min-width: 165px;
+    max-width: 205px;
+    white-space: normal;
+    line-height: 1.3;
+  }
 }
