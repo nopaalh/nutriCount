@@ -110,9 +110,107 @@ export function NutritionRing({
     )
     .join(". ");
 
+  const stripMacros = (["carbs", "protein"] as const).flatMap((key) =>
+    macros.filter((macro) => macro.key === key),
+  );
+
+  if (compact) {
+    return (
+      <section
+        className="nutrition-ring-summary is-compact-strip"
+        aria-label="Nutrition summary"
+      >
+        <div className="nutrition-strip-left">
+          <svg
+            className="nutrition-strip-svg"
+            viewBox="0 0 320 320"
+            role="img"
+            aria-labelledby={`${titleId} ${descriptionId}`}
+          >
+            <title id={titleId}>Calories by nutrient</title>
+            <desc id={descriptionId}>
+              Total calories:{" "}
+              {energy === null ? "Data belum lengkap" : `${energy} kcal`}.{" "}
+              {macroDescription}. Fiber: {amountFormatter.format(fiber)} g,
+              included in carbohydrates.
+              {!hasMacroEnergy &&
+                " No estimated calories to show. The ring is empty."}
+            </desc>
+
+            {!hasMacroEnergy && (
+              <circle
+                cx="160"
+                cy="160"
+                r={RADIUS}
+                fill="none"
+                stroke="#edf0f4"
+                strokeWidth={STROKE_WIDTH + 10}
+              />
+            )}
+            {segments.map((segment) => (
+              <circle
+                key={segment.key}
+                cx="160"
+                cy="160"
+                r={RADIUS}
+                fill="none"
+                stroke={segment.color}
+                strokeWidth={STROKE_WIDTH + 10}
+                strokeLinecap="round"
+                strokeDasharray={
+                  hasMultipleSegments
+                    ? `${segment.length} ${CIRCUMFERENCE - segment.length}`
+                    : undefined
+                }
+                strokeDashoffset={-segment.offset}
+                transform="rotate(-90 160 160)"
+              />
+            ))}
+          </svg>
+          <div className="nutrition-strip-kcal">
+            <strong>{energy ?? "—"}</strong>
+            <span>{energy === null ? "Incomplete" : "kcal"}</span>
+          </div>
+        </div>
+
+        <div className="nutrition-strip-bars" aria-hidden="true">
+          {stripMacros.map((macro) => (
+            <div className="nutrition-strip-bar-row" key={macro.key}>
+              <div className="nutrition-strip-bar-label">
+                <span>{macro.key === "carbs" ? "Carbs" : macro.label}</span>
+                <b>
+                  {macro.share === null
+                    ? "—"
+                    : shareFormatter.format(macro.share)}
+                </b>
+              </div>
+              <div className="nutrition-strip-track">
+                <div
+                  className="nutrition-strip-fill"
+                  style={{
+                    backgroundColor: macro.color,
+                    width: `${(macro.share ?? 0) * 100}%`,
+                  }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <a
+          href="#/preview/breakdown"
+          className="nutrition-strip-detail-btn"
+          aria-label="View full nutrition breakdown"
+        >
+          Nutrients ▾
+        </a>
+      </section>
+    );
+  }
+
   return (
     <section
-      className={`nutrition-ring-summary${compact ? " is-compact" : ""}`}
+      className="nutrition-ring-summary"
       aria-label="Nutrition summary"
     >
       <div className="nutrition-ring-toolbar">
