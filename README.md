@@ -44,7 +44,57 @@ nutriCount/
 └── README.md
 ```
 
-## Menjalankan frontend
+## Menjalankan seluruh stack dengan Docker Compose
+
+Satu perintah `docker compose up` membangun image bila belum ada, menyalakan PostgreSQL 17, menerapkan migrasi `001–003` + reference seeds `001–002` secara otomatis lewat `db-init`, menjalankan API Go, dan menyajikan UI React melalui Nginx di `http://localhost:3000` (dengan reverse proxy `/api/*` ke `backend:8080`).
+
+### 1. Setup awal (sekali)
+
+Salin template environment dan isi `POSTGRES_PASSWORD` (wajib, Compose akan menolak start jika kosong):
+
+```bash
+cp -n .env.example .env
+```
+
+Variabel port host opsional (semua hanya diikat ke `127.0.0.1`):
+- `POSTGRES_PORT` (default `5432`)
+- `BACKEND_PORT` (default `8080`)
+- `FRONTEND_PORT` (default `3000`)
+- `FRONTEND_DEV_PORT` (default `5173`, untuk profil `dev`)
+- `TKPI_RELEASE_VERSION` (opsional; kosong = pakai rilis aktif)
+
+### 2. Menyalakan seluruh layanan
+
+```bash
+docker compose up
+```
+
+Gunakan `docker compose up --build` setiap kali mengubah kode Go atau frontend. Setelah semua layanan sehat, buka **`http://localhost:3000`**.
+
+- **Kesiapan API vs katalog kosong:** `/api/ready` mengecek koneksi PostgreSQL dan mengembalikan `200 OK` meskipun belum ada data TKPI aktif, sehingga stack tetap bisa menyala pada clone baru. Endpoint `/api/health` dan pencarian `/api/foods` tetap mengembalikan `503` sampai rilis TKPI aktif diimpor.
+- **Validasi skema & skema parsial/drift:** `db-init` memverifikasi kontrak tabel, kolom, tipe data, constraint, dan indeks pada setiap startup (baik untuk volume baru, volume lama yang di-*baseline*, maupun migrasi yang sudah tercatat di `schema_migrations`). Bila skema parsial atau menyimpang (*drift*), `db-init` berhenti dengan kode gagal (*fail-closed*) dan mencetak daftar objek yang bermasalah tanpa mencatat migrasi. Jangan menjalankan `down -v`; lakukan backup database lalu periksa/selaraskan skema terlebih dahulu sebelum menjalankan ulang.
+- **Keamanan data saat restart:** gunakan `docker compose down` lalu `docker compose up` untuk restart. **Jangan gunakan `docker compose down -v`** jika ingin mempertahankan data pada volume `postgres_data`.
+
+### 3. Impor CSV TKPI (profil `tools`)
+
+```bash
+docker compose --profile tools run --rm \
+  --user "$(id -u):$(id -g)" \
+  -v /path/to/tkpi_pilot_30_normalized.csv:/data/tkpi.csv:ro \
+  importer -csv /data/tkpi.csv -version TKPI-pilot-30-v1
+```
+
+Opsi `--user "$(id -u):$(id -g)"` menjalankan container importer dengan UID/GID pemilik berkas di Linux agar CSV privat berizin `0600` tetap bisa dibaca tanpa perlu melonggarkan izin berkas di host. Tambahkan `-expected-count 0` bila jumlah baris bahan bukan 30.
+
+### 4. Mode pengembangan hot-reload (profil `dev`)
+
+```bash
+docker compose --profile dev up --watch frontend-dev
+```
+
+Vite dev server tersedia di `http://localhost:5173` dengan proxy `/api/*` menuju `http://backend:8080`. Aset `src/` dan `public/` disaring oleh `.dockerignore` serta disinkronkan lewat `compose watch` (mengecualikan `**/.env` dan `**/.env.*` kecuali `!**/.env.example`), sehingga tidak membuka bind mount mentah ke file environment pribadi.
+
+## Menjalankan frontend (lokal tanpa Docker)
 
 Pastikan Node.js dan npm terinstal, lalu jalankan:
 
@@ -142,7 +192,9 @@ Compose menggunakan image `postgres:17`, named volume `postgres_data`, dan defau
 
 Tag `postgres:17` mengikuti patch releases PostgreSQL 17; nomor patch dapat berubah setelah image diperbarui.
 
-## 3. Jalankan migration satu kali
+## 3. Jalankan migration satu kali (khusus alur manual `postgres` saja)
+
+> **Catatan:** Bagian ini **hanya berlaku jika Anda menjalankan `postgres` sendirian** (`docker compose up -d --wait postgres`) tanpa stack penuh. Jika Anda memakai stack penuh (`docker compose up`), **lewati seluruh langkah manual ini** — layanan `db-init` sudah menerapkan dan memvalidasi migrasi `001–003` serta seed `001–002` secara otomatis dengan ledger `schema_migrations` dan `schema_seeds`. Jika `db-init` gagal karena skema parsial/drift, ikuti pesan error yang ditampilkan dan lakukan backup sebelum perbaikan manual.
 
 **Lewati langkah ini jika migration 001 sudah berhasil dijalankan pada database tersebut.**
 
@@ -154,9 +206,7 @@ docker compose exec -T postgres sh -c \
 
 `--single-transaction` menjalankan seluruh migration sebagai satu paket. `ON_ERROR_STOP=1` menghentikan eksekusi saat error sehingga perubahan transaction dibatalkan. Redirection `<` membaca file dari host; file tidak perlu disalin ke container.
 
-Migration dijalankan secara eksplisit melalui `psql`; tidak ada mekanisme init-directory kedua yang menjalankan SQL yang sama.
-
-Workflow saat ini belum memiliki migration ledger atau checksum tracking otomatis. Migration 001 menggunakan `CREATE TABLE` dan tidak boleh dijalankan ulang setelah berhasil. Jangan mengedit migration yang sudah diterapkan untuk mengubah database existing. Buat migration berikutnya, misalnya `002_...sql`, dan catat penerapannya. Jangan drop database/volume untuk sekadar mengulang migration.
+Pada alur manual `postgres`-saja, migration dijalankan secara eksplisit melalui `psql` tanpa ledger otomatis; sedangkan pada alur stack penuh (`docker compose up`), `db-init` mencatat migrasi di `schema_migrations` dan memvalidasi kontrak skema di setiap startup. Migration 001 menggunakan `CREATE TABLE` dan tidak boleh dijalankan ulang secara manual setelah berhasil. Jangan mengedit migration yang sudah diterapkan untuk mengubah database existing. Buat migration berikutnya, misalnya `004_...sql`, dan jangan drop database/volume untuk sekadar mengulang migration.
 
 ### Migration akun pengguna (002)
 
@@ -180,7 +230,7 @@ docker compose exec -T postgres sh -c \
   < backend/database/tests/002_user_accounts.sql
 ```
 
-Expected: `NOTICE: PASS: all checks in 002_user_accounts.sql` dan `ROLLBACK`. Jangan jalankan ulang migration 002; belum ada migration ledger otomatis.
+Expected: `NOTICE: PASS: all checks in 002_user_accounts.sql` dan `ROLLBACK`. Jangan jalankan ulang migration 002 secara manual pada alur `postgres`-saja (pada stack penuh, `db-init` sudah menangani pencatatan di `schema_migrations`).
 
 ### Migration guard verifikasi & siklus match (003)
 
