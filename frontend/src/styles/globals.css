@@ -1727,6 +1727,11 @@ footer svg {
   object-fit: contain;
 }
 
+/* Responsive compact mobile table and narrow-web table polish. */
+.mobile-food-sheet {
+  display: none;
+}
+
 @media (min-width: 761px) and (max-width: 1050px) {
   .nutrition-sheet th:first-child {
     min-width: 165px;
@@ -1737,6 +1742,10 @@ footer svg {
 }
 
 @media (max-width: 760px) {
+  .desktop-sheet-only {
+    display: none;
+  }
+
   .panel-heading {
     padding: 16px;
   }
@@ -1748,5 +1757,244 @@ footer svg {
   .add-another {
     margin: 14px 16px 16px;
     min-height: 44px;
+  }
+
+  .mobile-food-sheet {
+    display: block;
+    border-top: 1px solid #e6ebf1;
+    border-bottom: 1px solid #e6ebf1;
+    background: #fff;
+  }
+
+  .mobile-compact-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mobile-compact-table .mobile-col-food {
+    width: auto;
+  }
+
+  .mobile-compact-table .mobile-col-weight {
+    width: 76px;
+  }
+
+  .mobile-compact-table .mobile-col-kcal {
+    width: 68px;
+  }
+
+  .mobile-compact-table .mobile-col-delete {
+    width: 48px;
+  }
+
+  .mobile-compact-table thead th {
+    padding: 8px 6px;
+    border-bottom: 1px solid #e6ebf1;
+    background: #f8fafc;
+    color: #64748b;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    text-align: left;
+  }
+
+  .mobile-compact-table thead th:first-child {
+    padding-left: 12px;
+  }
+
+  .mobile-compact-table .is-center {
+    text-align: center;
+  }
+
+  .mobile-compact-table .is-num {
+    text-align: right;
+  }
+
+  .mobile-compact-table tbody th,
+  .mobile-compact-table tbody td {
+    padding: 8px 4px;
+    border-bottom: 1px solid #eef2f6;
+    vertical-align: middle;
+    background: #fff;
+    text-align: left;
+    font-weight: 400;
+  }
+
+  .mobile-compact-table tbody tr:last-child th,
+  .mobile-compact-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .mobile-compact-table .mobile-food-cell {
+    padding-left: 12px;
+    padding-right: 6px;
+  }
+
+  .mobile-food-toggle {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    width: 100%;
+    min-height: 44px;
+    justify-content: center;
+    padding: 2px 0;
+    border: 0;
+    background: transparent;
+    text-align: left;
+  }
+
+  .mobile-food-name {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.25;
+    color: #182334;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .mobile-food-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 10.5px;
+    color: #64748b;
+  }
+
+  .mobile-weight-box {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 3px;
+    width: 68px;
+    min-height: 44px;
+    padding: 0 6px;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    background: #f8fafc;
+    box-sizing: border-box;
+  }
+
+  .mobile-weight-box:focus-within {
+    border-color: #123f9b;
+    background: #fff;
+  }
+
+  .mobile-weight-box input {
+    width: 100%;
+    min-width: 0;
+    min-height: 36px;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    text-align: right;
+    font-size: 16px;
+    font-weight: 600;
+    color: #182334;
+  }
+
+  .mobile-weight-box span {
+    font-size: 11px;
+    color: #64748b;
+  }
+
+  .mobile-kcal-cell {
+    padding-right: 4px;
+    white-space: nowrap;
+  }
+
+  .mobile-kcal-val {
+    display: block;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #182334;
+    line-height: 1.2;
+  }
+
+  .mobile-kcal-unit {
+    display: block;
+    font-size: 10.5px;
+    color: #64748b;
+    line-height: 1.1;
+  }
+
+  .mobile-delete-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid #eef2f6;
+    border-radius: 10px;
+    background: #fff;
+    color: #64748b;
+  }
+
+  .mobile-delete-btn:hover {
+    background: #fff0f3;
+    border-color: #fecdd3;
+    color: #be123c;
+  }
+
+  .mobile-nutrient-detail-row td {
+    padding: 10px 12px 12px;
+    background: #f8fafc;
+  }
+
+  .mobile-nutrient-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 14px;
+    margin: 0;
+  }
+
+  .mobile-nutrient-item {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 3px 0;
+    border-bottom: 1px solid #e6ebf1;
+    font-size: 11.5px;
+  }
+
+  .mobile-nutrient-item dt {
+    color: #64748b;
+  }
+
+  .mobile-nutrient-item dd {
+    margin: 0;
+    font-weight: 600;
+    color: #182334;
+    white-space: nowrap;
+  }
+
+  .mobile-compact-table tfoot th,
+  .mobile-compact-table tfoot td {
+    padding: 9px 6px;
+    border-top: 1px solid #e6ebf1;
+    background: #f8fafc;
+    font-size: 12px;
+    font-weight: 700;
+    color: #182334;
+  }
+
+  .mobile-compact-table tfoot th {
+    padding-left: 12px;
+    text-align: left;
+  }
+
+  .mobile-table-hint {
+    margin: 0;
+    padding: 8px 12px;
+    border-top: 1px solid #eef2f6;
+    background: #f8fafc;
+    color: #64748b;
+    font-size: 11.5px;
   }
 }
