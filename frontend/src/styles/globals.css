@@ -1735,3 +1735,18 @@ footer svg {
     line-height: 1.3;
   }
 }
+
+@media (max-width: 760px) {
+  .panel-heading {
+    padding: 16px;
+  }
+
+  .search-wrap {
+    margin: 0 16px 14px;
+  }
+
+  .add-another {
+    margin: 14px 16px 16px;
+    min-height: 44px;
+  }
+}
