@@ -3,3 +3,4 @@ docs/
 .env.*
 !.env.example
 backups/
+tkpi_pilot_30_normalized.csv
