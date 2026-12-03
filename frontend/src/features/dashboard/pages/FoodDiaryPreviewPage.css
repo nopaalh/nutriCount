@@ -29,8 +29,8 @@
 
 .diary-header {
   flex-wrap: wrap;
-  gap: 20px;
-  margin-bottom: 30px;
+  gap: 16px;
+  margin-bottom: 14px;
 }
 
 .diary-header h1 {
@@ -85,7 +85,7 @@
 
 .diary-summary-anchor {
   scroll-margin-top: 24px;
-  margin-bottom: 36px;
+  margin-bottom: 24px;
 }
 
 .diary-foods {
@@ -95,7 +95,7 @@
 .diary-toolbar {
   flex-wrap: wrap;
   justify-content: flex-end;
-  margin-bottom: 24px;
+  margin-bottom: 16px;
 }
 
 .diary-list-heading {
